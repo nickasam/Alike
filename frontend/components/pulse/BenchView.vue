@@ -1,26 +1,20 @@
 <script setup lang="ts">
 /**
- * BenchView —— 最近发生 · 模型跑分 三视图
- * 数据源：LiveBench CSV 通过 /api/pulse/topics/model-bench/items 拿到 items[]
+ * BenchView —— 最近发生 · 模型跑分 三视图（动态类别版）
+ * 数据源：LiveBench CSV + categories JSON 通过 /api/pulse/topics/model-bench/items 拿到 items[]
  * 三视图切换：Leaderboard / Insights / Category Profile
  *
  * 每个 item 的 extra 结构：
  *   { vendor, vendor_color, model_id, display_name, snapshot_date,
- *     scores: {reasoning, coding, math, data, language, if, global},
- *     subs: { <raw sub task name>: <score> } }
+ *     categories: string[]        // 官方类别顺序 e.g. ["Reasoning","Coding","Agentic Coding",...]
+ *     scores: Record<string, number>  // 类别名 -> 均分，含 "global"
+ *     subs: Record<string, number>    // 原始子任务分 }
+ *
+ * 官方每次快照可能新增/删除类别（如 2026-06-25 新增了 Agentic Coding），
+ * 本组件完全从 extra.categories 动态渲染，不硬编码类别 key。
  *
  * 见 docs/design/07-pulse.html Tab 3 + docs/plans/pulse-model-bench-plan.md
  */
-
-interface Scores {
-  reasoning: number
-  coding: number
-  math: number
-  data: number
-  language: number
-  if: number
-  global: number
-}
 
 interface BenchExtra {
   vendor: string
@@ -28,7 +22,8 @@ interface BenchExtra {
   model_id: string
   display_name: string
   snapshot_date: string
-  scores: Scores
+  categories: string[]
+  scores: Record<string, number>
   subs: Record<string, number>
 }
 
@@ -46,23 +41,47 @@ const props = defineProps<Props>()
 // —————————————— 视图切换 ——————————————
 const view = ref<'board' | 'insights' | 'category'>('board')
 
+// —————————————— 官方类别（来自 items[0].extra.categories，全局共享）——————————————
+const categories = computed<string[]>(() => props.items[0]?.extra?.categories ?? [])
+
+// 类别名 → Emoji + 中文标签（未匹配时用官方名 + 通用 emoji）
+const CATEGORY_META: Record<string, { emo: string; l: string }> = {
+  'Reasoning':      { emo: '🧠', l: '推理' },
+  'Coding':         { emo: '💻', l: '编程' },
+  'Agentic Coding': { emo: '🛠️', l: 'Agentic 编程' },
+  'Mathematics':    { emo: '📐', l: '数学' },
+  'Data Analysis':  { emo: '📊', l: '数据' },
+  'Language':       { emo: '📝', l: '语言' },
+  'IF':             { emo: '🎯', l: '指令 (IF)' },
+}
+function catMeta(cat: string) {
+  return CATEGORY_META[cat] ?? { emo: '📎', l: cat }
+}
+function shortLabel(cat: string) {
+  const m = catMeta(cat)
+  return `${m.emo} ${m.l}`
+}
+
 // —————————————— Leaderboard 状态 ——————————————
-type SortKey = 'global' | 'reasoning' | 'coding' | 'math' | 'data' | 'language' | 'if'
+type SortKey = string  // "global" 或某个类别名
 const sortKey = ref<SortKey>('global')
-const vendorFilter = ref<string>('all') // 'all' 或某个 vendor
+const vendorFilter = ref<string>('all')
 const keyword = ref('')
 
-const SORTS: Array<{ k: SortKey; l: string }> = [
-  { k: 'global', l: '综合' },
-  { k: 'reasoning', l: '🧠 推理' },
-  { k: 'coding', l: '💻 编程' },
-  { k: 'math', l: '📐 数学' },
-  { k: 'data', l: '📊 数据' },
-  { k: 'language', l: '📝 语言' },
-  { k: 'if', l: '🎯 IF' },
-]
+// 每次快照类别变了要重置 sortKey，避免选中的旧 key 找不到
+watch(categories, (cats) => {
+  if (sortKey.value !== 'global' && !cats.includes(sortKey.value)) {
+    sortKey.value = 'global'
+  }
+})
 
-// 提取所有 vendor（去重，按 items 顺序稳定）
+// 排序按钮：'综合' + 官方顺序展开的所有类别
+const sortOptions = computed(() => [
+  { k: 'global' as SortKey, l: '综合' },
+  ...categories.value.map(c => ({ k: c as SortKey, l: shortLabel(c) })),
+])
+
+// 厂商 pill 列表（去重、按 items 出现顺序稳定）
 const vendors = computed<string[]>(() => {
   const seen = new Set<string>()
   const out: string[] = ['all']
@@ -86,11 +105,10 @@ const boardRows = computed(() => {
       if (kw && !it.extra.model_id.toLowerCase().includes(kw)) return false
       return true
     })
-    .sort((a, b) => (b.extra!.scores[sortKey.value] - a.extra!.scores[sortKey.value]))
+    .sort((a, b) => (b.extra!.scores[sortKey.value] ?? 0) - (a.extra!.scores[sortKey.value] ?? 0))
 })
 
 // —————————————— Insights ——————————————
-// 分数分级色 class
 function cellClass(v: number): string {
   if (v >= 90) return 'v-top'
   if (v >= 80) return 'v-hi'
@@ -99,7 +117,7 @@ function cellClass(v: number): string {
   return 'v-vlo'
 }
 
-// 各厂商在 Top 20 里占几席
+// 各厂商在榜单里占几席
 const vendorShare = computed(() => {
   const cnt = new Map<string, { n: number; color: string }>()
   for (const it of props.items) {
@@ -113,7 +131,7 @@ const vendorShare = computed(() => {
     .sort((a, b) => b.n - a.n)
 })
 
-// 综合分分布直方（8 bin: 30-85）
+// 综合分分布直方
 const histBins = [
   [30, 40], [40, 50], [50, 60], [60, 65], [65, 70], [70, 75], [75, 80], [80, 85],
 ] as const
@@ -134,46 +152,48 @@ const histogram = computed(() => {
   }))
 })
 
-// 每类冠军 + 中位数
-const CATS: Array<{ k: SortKey; l: string; emo: string }> = [
-  { k: 'reasoning', l: '推理', emo: '🧠' },
-  { k: 'coding', l: '编程', emo: '💻' },
-  { k: 'math', l: '数学', emo: '📐' },
-  { k: 'data', l: '数据分析', emo: '📊' },
-  { k: 'language', l: '语言', emo: '📝' },
-  { k: 'if', l: '指令 (IF)', emo: '🎯' },
-]
-
 function median(vals: number[]): number {
   if (vals.length === 0) return 0
   const s = [...vals].sort((a, b) => a - b)
   return s[Math.floor(s.length / 2)]
 }
 
+// 每类冠军 + 中位数（按官方类别顺序）
 const champions = computed(() =>
-  CATS.map(c => {
-    const sorted = [...props.items].sort((a, b) => (b.extra?.scores[c.k] ?? 0) - (a.extra?.scores[c.k] ?? 0))
+  categories.value.map(cat => {
+    const sorted = [...props.items].sort((a, b) => (b.extra?.scores[cat] ?? 0) - (a.extra?.scores[cat] ?? 0))
     const winner = sorted[0]
-    const med = median(props.items.map(it => it.extra?.scores[c.k] ?? 0))
+    const med = median(props.items.map(it => it.extra?.scores[cat] ?? 0))
+    const meta = catMeta(cat)
     return {
-      ...c,
+      k: cat,
+      l: meta.l,
+      emo: meta.emo,
       winner_name: winner?.extra?.display_name ?? '',
       winner_color: winner?.extra?.vendor_color ?? '#94a3b8',
-      winner_score: winner?.extra?.scores[c.k] ?? 0,
+      winner_score: winner?.extra?.scores[cat] ?? 0,
       median: med,
-      gap: (winner?.extra?.scores[c.k] ?? 0) - med,
+      gap: (winner?.extra?.scores[cat] ?? 0) - med,
     }
   }),
 )
 
 // —————————————— Category Profile ——————————————
-const activeCat = ref<SortKey>('coding')
+const activeCat = ref<string>('')
+// 首次 items 到位时，默认选 Coding（若不存在则第一个类别）
+watch(categories, (cats) => {
+  if (!activeCat.value || !cats.includes(activeCat.value)) {
+    activeCat.value = cats.includes('Coding') ? 'Coding' : (cats[0] ?? '')
+  }
+}, { immediate: true })
 
-// 类别 → 子任务 label 中文名
+// 子任务 label 中文名（未匹配的用原文）
 const SUB_LABELS: Record<string, string> = {
   zebra_puzzle: '斑马逻辑谜',
   spatial: '空间推理',
   web_of_lies_v2: '谎言之网 v2',
+  logic_with_navigation: '带导航的逻辑推理',
+  theory_of_mind: '心智理论',
   code_completion: '代码补全',
   code_generation: '代码生成',
   python: 'Python 修 bug',
@@ -182,51 +202,77 @@ const SUB_LABELS: Record<string, string> = {
   AMPS_Hard: 'AMPS 高中数学',
   math_comp: '数学竞赛',
   olympiad: '奥数题',
+  integrals_with_game: '积分对局',
   tablejoin: '表格连接',
   tablereformat: '表格重排',
   plot_unscrambling: '情节还原',
+  consecutive_events: '连续事件排序',
   story_generation: '故事生成',
   summarize: '摘要',
   paraphrase: '同义改写',
   typos: '错字纠正',
   simplify: '语言简化',
   connections: 'NYT Connections',
-  theory_of_mind: '心智理论',
+}
+function subLabel(sub: string) {
+  return SUB_LABELS[sub] ?? sub
 }
 
-// 每类的子任务列表（keys 顺序需与 backend collector 的分组一致）
-const CAT_SUBS: Record<SortKey, string[]> = {
-  reasoning: ['web_of_lies_v2', 'zebra_puzzle', 'spatial'],
-  coding: ['code_completion', 'code_generation', 'python', 'javascript', 'typescript'],
-  math: ['AMPS_Hard', 'math_comp', 'olympiad'],
-  data: ['tablejoin', 'tablereformat', 'plot_unscrambling'],
-  language: ['story_generation', 'summarize', 'paraphrase', 'typos', 'simplify', 'connections'],
-  if: ['theory_of_mind'],
-  global: [], // 占位，不用
+// 当前类别的子任务列表：从任一 item 的 subs + 官方 categories 里推
+const catSubs = computed<string[]>(() => {
+  const cat = activeCat.value
+  if (!cat) return []
+  // 找到该类别定义的子任务：从 item.extra.scores[cat] 存在，反推 subs 里对应的子任务
+  // 但官方 categories JSON 在 backend aggregate 时用掉了，前端只能间接判断——
+  // 简化：把该类别的候选子任务从 SUB_LABELS 表里筛出来 + 判断 subs 里存在
+  // 更稳妥：不依赖白名单，直接把当前 CSV 出现的所有子任务列出来，然后按前缀/名字关联
+  // 但那样跨类别会串。
+  // 最终选择：backend 已把 categories 完整暴露在 extra.categories，
+  // 子任务归属需要 backend 再传一份 categories 详情。先用白名单做，未来 backend 加字段。
+  const cand = CAT_SUB_MAP[cat] ?? []
+  const seen = new Set<string>()
+  for (const it of props.items) {
+    if (!it.extra?.subs) continue
+    for (const s of cand) {
+      if (s in it.extra.subs) seen.add(s)
+    }
+  }
+  return cand.filter(s => seen.has(s))
+})
+
+// 官方类别 → 子任务 的静态兜底表（跟 backend 抓的 categories JSON 对齐）
+// 当官方新增子任务，加到这里即可。这只是 UI 层的展示顺序，聚合分数还是靠后端。
+const CAT_SUB_MAP: Record<string, string[]> = {
+  'Reasoning':      ['theory_of_mind', 'zebra_puzzle', 'spatial', 'logic_with_navigation', 'web_of_lies_v2'],
+  'Coding':         ['code_generation', 'code_completion'],
+  'Agentic Coding': ['javascript', 'typescript', 'python'],
+  'Mathematics':    ['AMPS_Hard', 'integrals_with_game', 'math_comp', 'olympiad'],
+  'Data Analysis':  ['consecutive_events', 'tablejoin', 'tablereformat'],
+  'Language':       ['connections', 'plot_unscrambling', 'typos', 'story_generation', 'summarize', 'paraphrase'],
+  'IF':             ['paraphrase', 'simplify', 'story_generation', 'summarize'],
 }
 
-// 当前类别的冠军
 const catChampion = computed(() => {
   const key = activeCat.value
+  if (!key) return null
   const sorted = [...props.items].sort((a, b) => (b.extra?.scores[key] ?? 0) - (a.extra?.scores[key] ?? 0))
   return sorted[0]
 })
 
-// 当前类别 Top 10
 const catTop10 = computed(() => {
   const key = activeCat.value
+  if (!key) return []
   return [...props.items]
     .sort((a, b) => (b.extra?.scores[key] ?? 0) - (a.extra?.scores[key] ?? 0))
     .slice(0, 10)
 })
 
-// 当前类别的子任务全景（每个子任务：最优 + 中位 + 差距）
 const catSubsRows = computed(() => {
-  const subs = CAT_SUBS[activeCat.value] || []
+  const subs = catSubs.value
   return subs
     .map(sub => {
       const vals = props.items.map(it => it.extra?.subs?.[sub] ?? null).filter(v => v !== null) as number[]
-      if (vals.length === 0) return null // 快照里不存在的子任务跳过
+      if (vals.length === 0) return null
       const best = props.items.reduce((max, it) => {
         const v = it.extra?.subs?.[sub] ?? 0
         return v > (max.extra?.subs?.[sub] ?? 0) ? it : max
@@ -235,7 +281,7 @@ const catSubsRows = computed(() => {
       const bv = best.extra?.subs?.[sub] ?? 0
       return {
         sub,
-        label: SUB_LABELS[sub] || sub,
+        label: subLabel(sub),
         best_v: bv,
         best_name: best.extra?.display_name ?? '',
         median: med,
@@ -291,12 +337,12 @@ const catSubsRows = computed(() => {
 
     <!-- ============ VIEW A: LEADERBOARD ============ -->
     <div v-show="view === 'board'" class="bench-view">
-      <!-- 工具栏：排序 / 厂商 / 搜索 -->
+      <!-- 工具栏 -->
       <div class="bench-toolbar glass-card">
         <div class="tb-group">
           <span class="tb-lbl">排序</span>
           <button
-            v-for="s in SORTS"
+            v-for="s in sortOptions"
             :key="s.k"
             class="tb-pill"
             :class="{ active: sortKey === s.k }"
@@ -333,53 +379,61 @@ const catSubsRows = computed(() => {
         </div>
       </div>
 
-      <!-- 大表格 -->
-      <div class="bench-table" role="table" aria-label="模型跑分排行">
-        <div class="bt-head" role="row">
-          <span class="c-rank">#</span>
-          <span class="c-model">模型</span>
-          <span class="c-vendor">厂商</span>
-          <span class="c-num c-global">综合</span>
-          <span v-for="c in CATS" :key="c.k" class="c-num" :title="c.l">{{ c.emo }}</span>
-        </div>
-        <a
-          v-for="(it, i) in boardRows"
-          :key="it.id"
-          class="bt-row"
-          :class="{ 'rank-1': i === 0, 'rank-2': i === 1, 'rank-3': i === 2 }"
-          role="row"
-          href="https://livebench.ai/"
-          target="_blank"
-          rel="noopener"
+      <!-- 大表格 —— 横向滚动兜底更多类别 -->
+      <div class="bench-table-wrap">
+        <div
+          class="bench-table"
+          role="table"
+          aria-label="模型跑分排行"
+          :style="{ '--cat-count': categories.length }"
         >
-          <span class="c-rank">{{ i + 1 }}</span>
-          <span class="c-model">
-            <span class="m-name">{{ it.extra?.display_name || it.extra?.model_id }}</span>
-            <span class="m-id">{{ it.extra?.model_id }}</span>
-          </span>
-          <span class="c-vendor">
-            <span class="vd-dot" :style="{ background: it.extra?.vendor_color }" />
-            {{ it.extra?.vendor }}
-          </span>
-          <span class="c-num c-global"><b>{{ it.extra?.scores.global.toFixed(1) }}</b></span>
-          <span
-            v-for="c in CATS"
-            :key="c.k"
-            class="c-num"
-            :class="cellClass(it.extra?.scores[c.k] ?? 0)"
-            :title="c.l"
-          >{{ (it.extra?.scores[c.k] ?? 0).toFixed(1) }}</span>
-        </a>
+          <div class="bt-head" role="row">
+            <span class="c-rank">#</span>
+            <span class="c-model">模型</span>
+            <span class="c-vendor">厂商</span>
+            <span class="c-num c-global">综合</span>
+            <span v-for="c in categories" :key="c" class="c-num" :title="c">
+              {{ catMeta(c).emo }}
+            </span>
+          </div>
+          <a
+            v-for="(it, i) in boardRows"
+            :key="it.id"
+            class="bt-row"
+            :class="{ 'rank-1': i === 0, 'rank-2': i === 1, 'rank-3': i === 2 }"
+            role="row"
+            href="https://livebench.ai/"
+            target="_blank"
+            rel="noopener"
+          >
+            <span class="c-rank">{{ i + 1 }}</span>
+            <span class="c-model">
+              <span class="m-name">{{ it.extra?.display_name || it.extra?.model_id }}</span>
+              <span class="m-id">{{ it.extra?.model_id }}</span>
+            </span>
+            <span class="c-vendor">
+              <span class="vd-dot" :style="{ background: it.extra?.vendor_color }" />
+              {{ it.extra?.vendor }}
+            </span>
+            <span class="c-num c-global"><b>{{ (it.extra?.scores.global ?? 0).toFixed(1) }}</b></span>
+            <span
+              v-for="c in categories"
+              :key="c"
+              class="c-num"
+              :class="cellClass(it.extra?.scores[c] ?? 0)"
+              :title="c"
+            >{{ (it.extra?.scores[c] ?? 0).toFixed(1) }}</span>
+          </a>
+        </div>
       </div>
       <p class="bench-hint">
-        点击行 → 打开 LiveBench 原榜。颜色越绿越好，柱越长越强。榜单每 1-2 月由 LiveBench 官方更新一次快照，Alike 每 6 小时探测最新可用日期。
+        分组按 LiveBench 官方 <code>categories_YYYY_MM_DD.json</code> 权威定义（可能随快照增减）。综合 = 所有类别均值的算术平均，与 livebench.ai 一致。
       </p>
     </div>
 
     <!-- ============ VIEW B: INSIGHTS ============ -->
     <div v-show="view === 'insights'" class="bench-view">
       <div class="insight-grid">
-        <!-- 1. 厂商版图 -->
         <section class="insight-card glass-card">
           <h3 class="insight-h">
             <AppIcon name="pie-chart" :size="16" /> Top {{ items.length }} · 厂商版图
@@ -402,7 +456,6 @@ const catSubsRows = computed(() => {
           </ul>
         </section>
 
-        <!-- 2. 综合分分布 -->
         <section class="insight-card glass-card">
           <h3 class="insight-h">
             <AppIcon name="bar-chart" :size="16" /> 综合分分布
@@ -420,10 +473,9 @@ const catSubsRows = computed(() => {
           </ul>
         </section>
 
-        <!-- 3. 六大类冠军 -->
         <section class="insight-card glass-card insight-wide">
           <h3 class="insight-h">
-            <AppIcon name="star" :size="16" /> 六大类冠军 & 中位数
+            <AppIcon name="star" :size="16" /> 类别冠军 & 中位数（{{ categories.length }} 类）
           </h3>
           <p class="insight-sub">"谁擅长什么"一目了然——差距最大的类别就是当前竞争最激烈的战场</p>
           <div class="champ-grid">
@@ -450,44 +502,41 @@ const catSubsRows = computed(() => {
       <div class="bench-toolbar glass-card cat-toolbar">
         <span class="tb-lbl">深挖类别</span>
         <button
-          v-for="c in CATS"
-          :key="c.k"
+          v-for="c in categories"
+          :key="c"
           class="tb-pill cat-pill"
-          :class="{ active: activeCat === c.k }"
+          :class="{ active: activeCat === c }"
           type="button"
           role="tab"
-          :aria-selected="activeCat === c.k"
-          @click="activeCat = c.k"
+          :aria-selected="activeCat === c"
+          @click="activeCat = c"
         >
-          {{ c.emo }} {{ c.l }}
+          {{ shortLabel(c) }}
         </button>
       </div>
 
       <div class="cat-panel">
-        <!-- 冠军大卡 -->
-        <section class="glass-card cat-hero">
+        <section v-if="catChampion" class="glass-card cat-hero">
           <div class="ch-badge">
-            {{ CATS.find(c => c.k === activeCat)?.emo }}
-            {{ CATS.find(c => c.k === activeCat)?.l }} · 冠军
+            {{ shortLabel(activeCat) }} · 冠军
           </div>
           <h3 class="ch-title">
-            <span class="vd-dot" :style="{ background: catChampion?.extra?.vendor_color }" />
-            {{ catChampion?.extra?.display_name }}
+            <span class="vd-dot" :style="{ background: catChampion.extra?.vendor_color }" />
+            {{ catChampion.extra?.display_name }}
           </h3>
-          <div class="ch-id">{{ catChampion?.extra?.model_id }}</div>
+          <div class="ch-id">{{ catChampion.extra?.model_id }}</div>
           <div class="ch-big">
-            <span class="ch-big-num">{{ catChampion?.extra?.scores[activeCat].toFixed(1) }}</span>
+            <span class="ch-big-num">{{ (catChampion.extra?.scores[activeCat] ?? 0).toFixed(1) }}</span>
             <span class="ch-big-lbl">类别均分 · 满分 100</span>
           </div>
-          <div v-if="catChampion" class="ch-sub">
+          <div v-if="catSubs.length" class="ch-sub">
             <div class="ch-sub-h">子任务分解</div>
             <div
-              v-for="sub in CAT_SUBS[activeCat]"
+              v-for="sub in catSubs"
               :key="sub"
-              v-show="catChampion.extra?.subs?.[sub] !== undefined"
               class="ch-sub-row"
             >
-              <span class="csr-lbl">{{ SUB_LABELS[sub] || sub }}</span>
+              <span class="csr-lbl">{{ subLabel(sub) }}</span>
               <span class="csr-bar">
                 <span
                   class="csr-fill"
@@ -502,11 +551,9 @@ const catSubsRows = computed(() => {
           </div>
         </section>
 
-        <!-- Top 10 -->
         <section class="glass-card cat-top">
           <div class="ct-h">
-            {{ CATS.find(c => c.k === activeCat)?.emo }}
-            {{ CATS.find(c => c.k === activeCat)?.l }} · Top 10
+            {{ shortLabel(activeCat) }} · Top 10
           </div>
           <ul class="ct-list">
             <li v-for="(r, i) in catTop10" :key="r.id" class="ct-row">
@@ -529,11 +576,9 @@ const catSubsRows = computed(() => {
           </ul>
         </section>
 
-        <!-- 子任务全景表 -->
-        <section class="glass-card cat-subs">
+        <section v-if="catSubsRows.length" class="glass-card cat-subs">
           <div class="ct-h">
-            {{ CATS.find(c => c.k === activeCat)?.emo }}
-            {{ CATS.find(c => c.k === activeCat)?.l }} · 子任务全景
+            {{ shortLabel(activeCat) }} · 子任务全景
           </div>
           <div class="ct-subs-h">
             <span>子任务</span><span>最高分</span><span>中位数</span><span>差距</span>
@@ -620,14 +665,16 @@ const catSubsRows = computed(() => {
 .tb-search:focus-within { border-color: var(--empathy); box-shadow: 0 0 0 3px rgba(52,211,153,.15); }
 
 /* ==================== Leaderboard 大表 ==================== */
+.bench-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .bench-table {
   background: var(--surface); border: 1px solid var(--border);
   border-radius: 16px; overflow: hidden;
   backdrop-filter: blur(20px);
+  min-width: calc(42px + 250px + 128px + 74px + 60px * var(--cat-count));
 }
 .bt-head, .bt-row {
   display: grid;
-  grid-template-columns: 42px 1fr 128px 74px repeat(6, 60px);
+  grid-template-columns: 42px minmax(240px, 1fr) 128px 74px repeat(var(--cat-count), 60px);
   gap: 8px; padding: 10px 14px; align-items: center;
   font-size: 12px; font-variant-numeric: tabular-nums;
   text-decoration: none; color: inherit;
@@ -685,6 +732,10 @@ const catSubsRows = computed(() => {
   background: rgba(52,211,153,.04); border: 1px solid rgba(52,211,153,.12);
   border-radius: 12px; line-height: 1.5;
 }
+.bench-hint code {
+  font-family: "JetBrains Mono","Fira Code",Menlo,monospace; font-size: 10px;
+  padding: 1px 5px; background: var(--surface-hover); border-radius: 4px; color: var(--empathy);
+}
 
 /* ==================== Insights ==================== */
 .insight-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
@@ -696,7 +747,6 @@ const catSubsRows = computed(() => {
 }
 .insight-sub { font-size: 11px; color: var(--text-mute); margin-bottom: 14px; line-height: 1.5; }
 
-/* 厂商版图 */
 .hbar-list { display: flex; flex-direction: column; gap: 8px; }
 .hbar { display: grid; grid-template-columns: 110px 1fr 50px; align-items: center; gap: 10px; font-size: 12px; }
 .hb-lbl { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--text); }
@@ -706,7 +756,6 @@ const catSubsRows = computed(() => {
 .hb-val { text-align: right; font-size: 11px; color: var(--text-mute); font-variant-numeric: tabular-nums; }
 .hb-val b { color: var(--text); font-weight: 800; }
 
-/* 直方图 */
 .hist-list {
   display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; align-items: end;
   height: 150px; padding: 0 4px 22px; position: relative;
@@ -724,7 +773,6 @@ const catSubsRows = computed(() => {
 .hb2-num { position: absolute; top: -16px; left: 0; right: 0; text-align: center; font-size: 10px; font-weight: 800; color: var(--text); }
 .hb2-lbl { position: absolute; bottom: -18px; left: 0; right: 0; text-align: center; font-size: 9px; color: var(--text-mute); font-variant-numeric: tabular-nums; }
 
-/* 六类冠军网格 */
 .champ-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .champ-cell {
   padding: 12px 14px; border-radius: 12px;
@@ -754,7 +802,6 @@ const catSubsRows = computed(() => {
 .cat-panel { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 14px; }
 .cat-panel > .cat-subs { grid-column: 1 / -1; }
 
-/* 冠军大卡 */
 .cat-hero { padding: 20px 22px; position: relative; overflow: hidden; }
 .cat-hero::before {
   content: ''; position: absolute; top: -40px; right: -40px; width: 180px; height: 180px;
@@ -809,7 +856,6 @@ const catSubsRows = computed(() => {
 }
 .csr-val.v-top, .csr-val.v-hi { color: var(--empathy); }
 
-/* 类别 Top 10 */
 .cat-top { padding: 18px 20px; }
 .ct-h {
   font-size: 13px; font-weight: 800; color: var(--text); margin-bottom: 14px;
@@ -842,7 +888,6 @@ const catSubsRows = computed(() => {
 .ct-val { text-align: right; font-size: 12px; font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; }
 .ct-val.v-top, .ct-val.v-hi { color: var(--empathy); }
 
-/* 子任务全景表 */
 .cat-subs { padding: 18px 20px; }
 .ct-subs-h {
   display: grid; grid-template-columns: 1.3fr 1.6fr 80px 80px; gap: 12px;
@@ -876,24 +921,12 @@ const catSubsRows = computed(() => {
 .csb-med { text-align: right; font-size: 12px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .csb-gap { text-align: right; font-size: 12px; color: var(--warm); font-weight: 700; font-variant-numeric: tabular-nums; }
 
-/* 响应式 */
 @media (max-width: 960px) {
-  .bt-head, .bt-row {
-    grid-template-columns: 36px 1fr 100px 60px repeat(6, 44px);
-    font-size: 11px; padding: 8px 10px;
-  }
-  .m-id { display: none; }
   .insight-grid { grid-template-columns: 1fr; }
   .champ-grid { grid-template-columns: repeat(2, 1fr); }
   .cat-panel { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
-  .bt-head, .bt-row {
-    grid-template-columns: 30px 1fr 74px 52px repeat(6, 36px);
-    font-size: 10px; gap: 4px; padding: 8px 8px;
-  }
-  .m-name { font-size: 11px; }
-  .c-vendor { font-size: 10px; }
   .tb-search { min-width: 100%; order: 99; }
   .ch-big-num { font-size: 42px; }
   .champ-grid { grid-template-columns: 1fr; }

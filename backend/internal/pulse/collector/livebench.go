@@ -6,8 +6,9 @@
 // 数据流：
 //  1. discoverLatestSnapshot: 从 last_snapshot（若有）或"今天"回溯 N 天，
 //     对每个候选日期 HEAD /table_${date}.csv，命中即用
-//  2. GET 该日期的 CSV → 解析 → 每行是一个模型
-//  3. aggregate: 按 LiveBench 官方 6 大类分组，对可用子任务求均值
+//  2. GET 该日期的 CSV + 同名 categories_${date}.json → 解析
+//  3. aggregate: 按 categories JSON 声明的分组，对可用子任务求均值
+//     （不再硬编码；每次快照类别都可能变，如 2026-06-25 新增了 Agentic Coding）
 //  4. 排序取 Top N → 组装 Item（title/author/score/extra）
 //
 // 见 docs/plans/pulse-model-bench-plan.md。
@@ -54,29 +55,26 @@ type liveBenchRow struct {
 	subs    map[string]float64 // 原始子任务分（列名 → 分数）
 }
 
-// liveBenchCategoryGroups 是 6 大类到子任务列名的映射。
-// 与 LiveBench 官网聚合方式一致；对不存在的列宽容处理（只算存在的列的均值）。
-var liveBenchCategoryGroups = []struct {
-	key  string
-	subs []string
-}{
-	{"reasoning", []string{"web_of_lies_v2", "zebra_puzzle", "spatial"}},
-	{"coding", []string{"code_completion", "code_generation", "python", "javascript", "typescript"}},
-	{"math", []string{"AMPS_Hard", "math_comp", "olympiad"}},
-	{"data", []string{"tablejoin", "tablereformat", "plot_unscrambling"}},
-	{"language", []string{"story_generation", "summarize", "paraphrase", "typos", "simplify", "connections"}},
-	{"if", []string{"theory_of_mind"}},
+// liveBenchCategories 是 categories_${date}.json 的解码结果。
+// key 是官方类别名（如 "Reasoning"、"Agentic Coding"），value 是该类的子任务列名列表。
+// 顺序：JSON object 顺序在 Go 里丢失，所以额外保留一份 keys 切片以稳定渲染顺序。
+type liveBenchCategories struct {
+	Groups map[string][]string
+	Order  []string // 官方 JSON 里出现的顺序
 }
 
 // liveBenchExtra 序列化进 pulse_items.extra (JSONB)。
+// scores 的 key 是官方类别名 + "global"；类别名保持官方原文（"Agentic Coding" 带空格），
+// 前端读什么就展示什么，未来官方新增类别不改代码。
 type liveBenchExtra struct {
 	Vendor       string             `json:"vendor"`
 	VendorColor  string             `json:"vendor_color"`
 	ModelID      string             `json:"model_id"`
 	DisplayName  string             `json:"display_name"`
 	SnapshotDate string             `json:"snapshot_date"`
-	Scores       map[string]float64 `json:"scores"`
-	Subs         map[string]float64 `json:"subs"`
+	Categories   []string           `json:"categories"` // 类别渲染顺序（供前端做列头）
+	Scores       map[string]float64 `json:"scores"`     // 类别名 → 均分（含 "global"）
+	Subs         map[string]float64 `json:"subs"`       // CSV 原始子任务分
 }
 
 // Fetch 拉一次 LiveBench 快照。
@@ -93,13 +91,22 @@ func (l *LiveBench) Fetch(ctx context.Context, rawCfg json.RawMessage) ([]Item, 
 		cfg.LookbackDays = 90
 	}
 
-	// 1. 探测最新可用快照
-	snapshotDate, csvBody, err := l.discoverLatestSnapshot(ctx, cfg.LastSnapshot, cfg.LookbackDays)
+	// 1. 探测最新可用快照（要求 CSV 和 categories JSON 都存在才算命中）
+	snapshotDate, csvBody, catsBody, err := l.discoverLatestSnapshot(ctx, cfg.LastSnapshot, cfg.LookbackDays)
 	if err != nil {
 		return nil, fmt.Errorf("livebench: discover snapshot: %w", err)
 	}
 
-	// 2. 解析
+	// 2. 解析 categories JSON（权威分组定义）
+	cats, err := parseLiveBenchCategories(catsBody)
+	if err != nil {
+		return nil, fmt.Errorf("livebench: parse categories: %w", err)
+	}
+	if len(cats.Order) == 0 {
+		return nil, fmt.Errorf("livebench: categories json has no groups")
+	}
+
+	// 3. 解析 CSV
 	rows, err := parseLiveBenchCSV(strings.NewReader(csvBody))
 	if err != nil {
 		return nil, fmt.Errorf("livebench: parse csv: %w", err)
@@ -108,14 +115,14 @@ func (l *LiveBench) Fetch(ctx context.Context, rawCfg json.RawMessage) ([]Item, 
 		return nil, fmt.Errorf("livebench: empty csv")
 	}
 
-	// 3. 聚合 + 排序
+	// 4. 聚合 + 排序
 	type scoredRow struct {
 		row    liveBenchRow
 		scores map[string]float64
 	}
 	scored := make([]scoredRow, 0, len(rows))
 	for _, r := range rows {
-		scored = append(scored, scoredRow{row: r, scores: aggregate(r.subs)})
+		scored = append(scored, scoredRow{row: r, scores: aggregate(r.subs, cats)})
 	}
 	sort.Slice(scored, func(i, j int) bool {
 		return scored[i].scores["global"] > scored[j].scores["global"]
@@ -124,8 +131,7 @@ func (l *LiveBench) Fetch(ctx context.Context, rawCfg json.RawMessage) ([]Item, 
 		scored = scored[:cfg.Limit]
 	}
 
-	// 4. 组装 Item
-	// snapshotDate 是 YYYY_MM_DD，转成 YYYY-MM-DD 存
+	// 5. 组装 Item（snapshotDate 是 YYYY_MM_DD，转成 YYYY-MM-DD 存）
 	displayDate := strings.ReplaceAll(snapshotDate, "_", "-")
 	items := make([]Item, 0, len(scored))
 	for _, s := range scored {
@@ -137,6 +143,7 @@ func (l *LiveBench) Fetch(ctx context.Context, rawCfg json.RawMessage) ([]Item, 
 			ModelID:      s.row.modelID,
 			DisplayName:  display,
 			SnapshotDate: displayDate,
+			Categories:   cats.Order,
 			Scores:       s.scores,
 			Subs:         s.row.subs,
 		}
@@ -157,23 +164,174 @@ func (l *LiveBench) Fetch(ctx context.Context, rawCfg json.RawMessage) ([]Item, 
 }
 
 // discoverLatestSnapshot 探测最新可用快照。
-// 返回 (命中日期 YYYY_MM_DD, CSV 内容, error)。
-func (l *LiveBench) discoverLatestSnapshot(ctx context.Context, lastSnapshot string, lookbackDays int) (string, string, error) {
+// 要求 table CSV 和 categories JSON 都能拿到才算命中；返回 (日期 YYYY_MM_DD, CSV 内容, JSON 内容, error)。
+func (l *LiveBench) discoverLatestSnapshot(ctx context.Context, lastSnapshot string, lookbackDays int) (string, string, string, error) {
 	dates := candidateDates(lastSnapshot, lookbackDays)
 	var lastErr error
 	for _, d := range dates {
-		url := l.endpoint() + "/table_" + d + ".csv"
-		body, err := httpGET(ctx, url, 10*time.Second)
+		csvURL := l.endpoint() + "/table_" + d + ".csv"
+		csvBody, err := httpGET(ctx, csvURL, 10*time.Second)
 		if err != nil {
 			lastErr = err
 			continue
 		}
-		return d, string(body), nil
+		catsURL := l.endpoint() + "/categories_" + d + ".json"
+		catsBody, err := httpGET(ctx, catsURL, 10*time.Second)
+		if err != nil {
+			// CSV 有 categories 没有 → 视为不完整，继续找下一天
+			lastErr = fmt.Errorf("csv=%s ok but categories missing: %w", d, err)
+			continue
+		}
+		return d, string(csvBody), string(catsBody), nil
 	}
 	if lastErr == nil {
 		lastErr = fmt.Errorf("no candidate matched")
 	}
-	return "", "", lastErr
+	return "", "", "", lastErr
+}
+
+// parseLiveBenchCategories 解析 categories JSON 到内部结构。
+// JSON object 顺序在 Go map 里丢失，我们二次扫描原始字节保留顺序。
+func parseLiveBenchCategories(body string) (*liveBenchCategories, error) {
+	// 顺序（Go 的 json 不保证 map 顺序，需要手动扫描 key 出现顺序）
+	order, err := extractJSONObjectKeys(body)
+	if err != nil {
+		return nil, err
+	}
+	var groups map[string][]string
+	if err := json.Unmarshal([]byte(body), &groups); err != nil {
+		return nil, err
+	}
+	// 过滤掉 order 里 groups 没有的（防御性）
+	keep := make([]string, 0, len(order))
+	for _, k := range order {
+		if _, ok := groups[k]; ok {
+			keep = append(keep, k)
+		}
+	}
+	return &liveBenchCategories{Groups: groups, Order: keep}, nil
+}
+
+// extractJSONObjectKeys 扫描 JSON object 的 top-level key 顺序。
+// 不用 encoding/json.Decoder.Token() 是因为它对顺序也可靠，但那种写法冗长；
+// 这里 categories JSON 结构简单（top level 全是 "key": [...]），简单正则足够。
+func extractJSONObjectKeys(body string) ([]string, error) {
+	// 找第一层 { ... } 里的 "key" 出现顺序
+	// 简化：只识别形如 "key": （引号 + key + 引号 + 冒号）
+	// 深层嵌套里的 key 也会被匹配到，但 categories.json 里 value 都是数组 of string，
+	// 数组内不会有 `"key":` 的模式，因此这里正则够用。
+	var keys []string
+	i := 0
+	// 先跳到第一个 {
+	for i < len(body) && body[i] != '{' {
+		i++
+	}
+	if i >= len(body) {
+		return nil, fmt.Errorf("json: no object found")
+	}
+	i++ // 越过 {
+	depth := 1
+	for i < len(body) && depth > 0 {
+		c := body[i]
+		switch c {
+		case '{':
+			depth++
+			i++
+		case '}':
+			depth--
+			i++
+		case '[':
+			// 跳过整个数组（内部不会有 top-level key）
+			bdepth := 1
+			i++
+			for i < len(body) && bdepth > 0 {
+				if body[i] == '[' {
+					bdepth++
+				} else if body[i] == ']' {
+					bdepth--
+				} else if body[i] == '"' {
+					// 跳过字符串
+					i++
+					for i < len(body) && body[i] != '"' {
+						if body[i] == '\\' {
+							i++
+						}
+						i++
+					}
+				}
+				i++
+			}
+		case '"':
+			// 潜在的 key
+			if depth == 1 {
+				start := i + 1
+				j := start
+				for j < len(body) && body[j] != '"' {
+					if body[j] == '\\' {
+						j++
+					}
+					j++
+				}
+				key := body[start:j]
+				// 校验后面是 :（可能有空格）
+				k := j + 1
+				for k < len(body) && (body[k] == ' ' || body[k] == '\t' || body[k] == '\n') {
+					k++
+				}
+				if k < len(body) && body[k] == ':' {
+					keys = append(keys, key)
+				}
+				i = j + 1
+			} else {
+				// 深层字符串，跳过
+				i++
+				for i < len(body) && body[i] != '"' {
+					if body[i] == '\\' {
+						i++
+					}
+					i++
+				}
+				i++
+			}
+		default:
+			i++
+		}
+	}
+	return keys, nil
+}
+
+// aggregate 按 categories 声明的分组，对每类的可用子任务求均值。
+// 缺列时该类只用存在的列算（不 panic、不当成 0）；一整类都缺时该类分 = 0。
+// global = 各类均值的算术平均。
+// 返回的 map key 是官方类别名（原文，含空格如 "Agentic Coding"）+ "global"。
+func aggregate(subs map[string]float64, cats *liveBenchCategories) map[string]float64 {
+	out := make(map[string]float64, len(cats.Order)+1)
+	var sumCats, cntCats float64
+	for _, cat := range cats.Order {
+		sublist := cats.Groups[cat]
+		var sum, cnt float64
+		for _, key := range sublist {
+			if v, ok := subs[key]; ok {
+				sum += v
+				cnt++
+			}
+		}
+		if cnt == 0 {
+			out[cat] = 0
+			continue
+		}
+		avg := sum / cnt
+		out[cat] = float64(int(avg*10+0.5)) / 10
+		sumCats += out[cat]
+		cntCats++
+	}
+	if cntCats == 0 {
+		out["global"] = 0
+	} else {
+		g := sumCats / cntCats
+		out["global"] = float64(int(g*10+0.5)) / 10
+	}
+	return out
 }
 
 // candidateDates 生成候选快照日期列表（YYYY_MM_DD 格式）。
@@ -242,39 +400,6 @@ func parseLiveBenchCSV(r io.Reader) ([]liveBenchRow, error) {
 		rows = append(rows, row)
 	}
 	return rows, nil
-}
-
-// aggregate 按 LiveBench 官方 6 大类分组，对每类的可用子任务求均值。
-// 缺列时该类只用存在的列算（不 panic、不当成 0）；一整类都缺时该类分 = 0。
-// global = 6 类均值的算术平均。
-func aggregate(subs map[string]float64) map[string]float64 {
-	out := make(map[string]float64, 7)
-	var sumCats, cntCats float64
-	for _, g := range liveBenchCategoryGroups {
-		var sum, cnt float64
-		for _, key := range g.subs {
-			if v, ok := subs[key]; ok {
-				sum += v
-				cnt++
-			}
-		}
-		if cnt == 0 {
-			out[g.key] = 0
-			continue
-		}
-		avg := sum / cnt
-		// 保留一位小数
-		out[g.key] = float64(int(avg*10+0.5)) / 10
-		sumCats += out[g.key]
-		cntCats++
-	}
-	if cntCats == 0 {
-		out["global"] = 0
-	} else {
-		g := sumCats / cntCats
-		out["global"] = float64(int(g*10+0.5)) / 10
-	}
-	return out
 }
 
 // vendorEntry 是厂商前缀 → 厂商名 + 品牌色的一条映射。
