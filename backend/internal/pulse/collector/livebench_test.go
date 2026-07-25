@@ -288,7 +288,6 @@ func TestFetch_Integration(t *testing.T) {
 	if len(items) != 20 {
 		t.Errorf("got %d items, want 20", len(items))
 	}
-
 	top := items[0]
 	if top.Source != "livebench" {
 		t.Errorf("Source = %q, want %q", top.Source, "livebench")
@@ -331,6 +330,33 @@ func TestFetch_Integration(t *testing.T) {
 	}
 	if _, ok := extra.Scores["global"]; !ok {
 		t.Error("Scores[global] missing")
+	}
+}
+
+// TestFetch_UnlimitedReturnsAll: limit=0 时应返回快照里的全部模型（45 个）。
+func TestFetch_UnlimitedReturnsAll(t *testing.T) {
+	csvBytes, _ := os.ReadFile(filepath.Join("testdata", "livebench_2026_06_25.csv"))
+	catBytes, _ := os.ReadFile(filepath.Join("testdata", "livebench_categories_2026_06_25.json"))
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/table_2026_06_25.csv", func(w http.ResponseWriter, r *http.Request) { w.Write(csvBytes) })
+	mux.HandleFunc("/categories_2026_06_25.json", func(w http.ResponseWriter, r *http.Request) { w.Write(catBytes) })
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	lb := &LiveBench{baseURL: srv.URL}
+	// limit 省略 = 0 = 全量
+	cfg, _ := json.Marshal(map[string]interface{}{
+		"lookback_days": 90,
+		"last_snapshot": "2026_06_25",
+	})
+	items, err := lb.Fetch(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	if len(items) != 45 {
+		t.Errorf("limit=0 should return all 45 models, got %d", len(items))
 	}
 }
 

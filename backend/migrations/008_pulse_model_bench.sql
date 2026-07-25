@@ -11,7 +11,7 @@ INSERT INTO pulse_topics (
   '🧪',                                   -- Tab 图标
   '主流大模型公开 Benchmark 最新分数',    -- 副标题
   'livebench',                            -- 对应 collector.LiveBench.Kind()
-  '{"limit":20,"lookback_days":90}'::jsonb,
+  '{"lookback_days":90}'::jsonb,          -- limit 省略 = 全量（跟 livebench.ai 官网一致）
   3,      -- 排在 GitHub(1) / AI 大事(2) 之后
   360     -- 6 小时轮询一次；LiveBench 本身低频，多试几次抓最新快照
 ) ON CONFLICT (slug) DO NOTHING;

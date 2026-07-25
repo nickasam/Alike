@@ -436,7 +436,7 @@ const catSubsRows = computed(() => {
       <div class="insight-grid">
         <section class="insight-card glass-card">
           <h3 class="insight-h">
-            <AppIcon name="pie-chart" :size="16" /> Top {{ items.length }} · 厂商版图
+            <AppIcon name="pie-chart" :size="16" /> 榜单厂商版图（{{ items.length }} 个模型）
           </h3>
           <p class="insight-sub">每家在榜上占几席，一眼看清"谁在真榜上"</p>
           <ul class="hbar-list">

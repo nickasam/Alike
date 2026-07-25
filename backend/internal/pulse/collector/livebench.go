@@ -44,7 +44,7 @@ func (l *LiveBench) endpoint() string {
 
 // liveBenchConfig 从 pulse_topics.collector_config 反序列化。
 type liveBenchConfig struct {
-	Limit        int    `json:"limit"`         // Top N，默认 20
+	Limit        int    `json:"limit"`         // Top N；0 或省略 = 全量（无上限）
 	LookbackDays int    `json:"lookback_days"` // 回溯窗口，默认 90
 	LastSnapshot string `json:"last_snapshot"` // 上次命中的日期（YYYY_MM_DD），加速探测
 }
@@ -80,12 +80,16 @@ type liveBenchExtra struct {
 // Fetch 拉一次 LiveBench 快照。
 // 失败时返回 error（scheduler 不覆写数据库，前端仍看上次成功的快照）。
 func (l *LiveBench) Fetch(ctx context.Context, rawCfg json.RawMessage) ([]Item, error) {
-	cfg := liveBenchConfig{Limit: 20, LookbackDays: 90}
+	cfg := liveBenchConfig{Limit: 0, LookbackDays: 90}
 	if len(rawCfg) > 0 {
 		_ = json.Unmarshal(rawCfg, &cfg)
 	}
-	if cfg.Limit <= 0 || cfg.Limit > 100 {
-		cfg.Limit = 20
+	// Limit: 0 或负数 → 全量；正数 → Top N；> 500 视为异常配置，卡到 500 兜底防炸
+	if cfg.Limit < 0 {
+		cfg.Limit = 0
+	}
+	if cfg.Limit > 500 {
+		cfg.Limit = 500
 	}
 	if cfg.LookbackDays <= 0 || cfg.LookbackDays > 365 {
 		cfg.LookbackDays = 90
@@ -127,7 +131,8 @@ func (l *LiveBench) Fetch(ctx context.Context, rawCfg json.RawMessage) ([]Item, 
 	sort.Slice(scored, func(i, j int) bool {
 		return scored[i].scores["global"] > scored[j].scores["global"]
 	})
-	if len(scored) > cfg.Limit {
+	// Limit = 0 意为全量；> 0 截断到 Top N
+	if cfg.Limit > 0 && len(scored) > cfg.Limit {
 		scored = scored[:cfg.Limit]
 	}
 
