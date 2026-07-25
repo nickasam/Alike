@@ -446,6 +446,12 @@ var vendorTable = []vendorEntry{
 	{"command", "Cohere", "#ff7759"},
 	// Microsoft Phi
 	{"phi", "Microsoft", "#5e5df0"},
+	// MiniMax（M 系列）
+	{"minimax", "MiniMax", "#8b5cf6"},
+	// muse-spark（多模态代号，暂归其他）
+	{"muse-spark", "Muse", "#ec4899"},
+	// inkling（未知厂商，先给一个专属色便于日后识别）
+	{"inkling", "Inkling", "#f59e0b"},
 }
 
 // inferVendor 从 model_id 前缀识别厂商。未匹配返回 ("Other", "#94a3b8")。
