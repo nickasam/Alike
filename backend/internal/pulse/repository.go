@@ -88,10 +88,14 @@ func scanItem(row interface {
 }
 
 // ListItemsByTopic 返回某专题的 Top N 条目，按 score DESC, captured_at DESC。
-// limit<=0 时用默认值 25。
+// limit == 0 时用默认值 25；limit < 0 视为"不限"（全量返回，用于 model-bench 等需要完整榜单的专题）。
 func (r *Repository) ListItemsByTopic(ctx context.Context, topicID int64, limit int) ([]*Item, error) {
-	if limit <= 0 {
+	if limit == 0 {
 		limit = 25
+	}
+	if limit < 0 {
+		// 全量：用一个足够大的上限做 sanity guard，避免恶意巨表拖垮 API
+		limit = 10000
 	}
 	q := `SELECT ` + itemCols + ` FROM pulse_items WHERE topic_id = $1
 		ORDER BY score DESC, captured_at DESC LIMIT $2`
