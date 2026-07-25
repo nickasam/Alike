@@ -254,10 +254,18 @@ function openHNDiscuss(hnID?: string) {
         <template v-if="activeSlug === 'ai-news'">
           🤖 AI 圈今天很安静，或者关键词还没捞到高分帖。等等再来。
         </template>
+        <template v-else-if="activeSlug === 'model-bench'">
+          🧪 榜单快照还没抓下来。LiveBench 每 1-2 个月才更新，稍等或看看隔壁 Tab。
+        </template>
         <template v-else>
           世界今天很安静，或者服务器在偷懒 🐢
         </template>
       </p>
+      <!-- 模型跑分 · 三视图（Leaderboard / Insights / Category Profile） -->
+      <BenchView
+        v-else-if="activeSlug === 'model-bench'"
+        :items="currentData.list as any"
+      />
       <ul v-else class="flex flex-col gap-3">
         <li v-for="(it, i) in currentData.list" :key="it.id">
           <!-- GitHub 卡片 -->

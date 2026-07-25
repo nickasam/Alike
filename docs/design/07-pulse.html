@@ -97,6 +97,10 @@
   .light .row.repo .kind{background:rgba(251,146,60,.2)}
   .light .row.news .kind{background:rgba(255,102,0,.18)}
   .light .row.news .hn-btn{background:rgba(255,102,0,.14);border-color:rgba(255,102,0,.4)}
+  .light .row.bench .kind{background:rgba(52,211,153,.16);color:#0d9488}
+  .light .row.bench .bench-cell{background:rgba(124,111,240,.06)}
+  .light .row.bench .bench-cell .bar-fill{background:linear-gradient(90deg,#14b8a6,#22d3ee)}
+  .light .bench-legend{background:hsla(0,0%,100%,.7);border-color:rgba(124,111,240,.14)}
   .light .quiet-strip{background:linear-gradient(135deg,rgba(124,111,240,.06),rgba(34,211,238,.05));border-color:rgba(124,111,240,.22)}
   .light .coming-item{border-color:rgba(124,111,240,.28);background:hsla(0,0%,100%,.7)}
   .light .coming-item .badge{background:rgba(124,111,240,.14);color:var(--ai-1)}
@@ -391,6 +395,379 @@
   .row.news .domain{font-size:11px;color:var(--text-mute);display:inline-flex;align-items:center;gap:4px;font-weight:500}
   .row.news .domain svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 
+  /* ============ Tab 3: 模型跑分（LiveBench 风格三视图） ============ */
+  /* 段控栏：Leaderboard / Insights / Category Profile */
+  .bench-viewbar{
+    display:flex;align-items:center;gap:6px;padding:6px;margin-bottom:14px;
+    background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);
+    box-shadow:var(--inner-glow);flex-wrap:wrap;
+  }
+  .bv-tab{
+    display:inline-flex;align-items:center;gap:6px;
+    padding:8px 14px;border-radius:var(--radius-md);
+    font-size:13px;font-weight:600;color:var(--text-dim);
+    transition:all .2s var(--ease-out);border:1px solid transparent;
+  }
+  .bv-tab svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+  .bv-tab:hover{color:var(--text);background:var(--surface-hover)}
+  .bv-tab.active{
+    background:var(--grad-empathy);color:#fff;box-shadow:var(--glow-empathy);
+  }
+  .bv-tab.active svg{stroke:#fff}
+  .bv-tab .bv-cnt{
+    display:inline-flex;align-items:center;justify-content:center;
+    min-width:22px;height:18px;padding:0 6px;border-radius:9px;
+    font-size:10px;font-weight:800;background:rgba(255,255,255,.2);
+  }
+  .bv-tab:not(.active) .bv-cnt{background:var(--surface-hover);color:var(--text-mute)}
+  .bv-meta{
+    margin-left:auto;padding:6px 12px;font-size:11px;color:var(--text-mute);
+    font-weight:600;letter-spacing:.02em;
+  }
+
+  /* 工具栏（排序 / 厂商 / 搜索） */
+  .bench-toolbar{
+    display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+    padding:12px 14px;margin-bottom:12px;
+    background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);
+    box-shadow:var(--inner-glow);
+  }
+  .bench-toolbar .tb-group{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .bench-toolbar .tb-lbl{
+    font-size:11px;color:var(--text-mute);font-weight:700;letter-spacing:.06em;
+    text-transform:uppercase;margin-right:2px;
+  }
+  .tb-pill{
+    display:inline-flex;align-items:center;gap:5px;
+    padding:5px 12px;border-radius:var(--radius-full);
+    font-size:12px;font-weight:600;color:var(--text-dim);
+    border:1px solid var(--border);background:var(--surface-solid);
+    transition:all .18s var(--ease-out);
+  }
+  .tb-pill:hover{border-color:var(--border-strong);color:var(--text)}
+  .tb-pill.active{
+    background:rgba(52,211,153,.14);color:var(--empathy);
+    border-color:rgba(52,211,153,.4);
+  }
+  .light .tb-pill.active{background:rgba(20,184,166,.14);color:#0d9488;border-color:rgba(20,184,166,.4)}
+  .tb-search{
+    margin-left:auto;position:relative;
+    border:1px solid var(--border);border-radius:var(--radius-md);
+    background:var(--surface-solid);padding:0 10px;min-width:240px;
+  }
+  .tb-search svg{width:14px;height:14px;fill:none;stroke:var(--text-mute);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+  .tb-search input{
+    padding:7px 8px;font-size:12px;width:100%;background:transparent;border:0;outline:0;
+  }
+  .tb-search:focus-within{border-color:var(--empathy);box-shadow:0 0 0 3px rgba(52,211,153,.15)}
+
+  /* ==================== VIEW A: Leaderboard 大表 ==================== */
+  .bench-table{
+    background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);
+    box-shadow:var(--glass-shadow),var(--inner-glow);overflow:hidden;
+    backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+  }
+  .bt-head, .bt-row{
+    display:grid;
+    grid-template-columns: 42px 1fr 128px 74px repeat(6, 60px);
+    gap:8px;padding:10px 14px;align-items:center;
+    font-size:12px;font-variant-numeric:tabular-nums;
+  }
+  .bt-head{
+    background:rgba(148,163,184,.06);border-bottom:1px solid var(--border);
+    font-size:10px;color:var(--text-mute);font-weight:800;letter-spacing:.08em;
+    text-transform:uppercase;
+  }
+  .bt-head .c-num{text-align:center}
+  .bt-head .c-global{color:var(--empathy)}
+  .bt-row{
+    border-top:1px solid rgba(148,163,184,.04);
+    transition:background .15s var(--ease-out);
+    color:var(--text);
+  }
+  .bt-row:hover{background:var(--surface-hover)}
+  .bt-row .c-rank{
+    font-size:13px;font-weight:800;color:var(--text-mute);text-align:center;
+  }
+  .bt-row.rank-1 .c-rank{color:var(--gold)}
+  .bt-row.rank-2 .c-rank{color:#cbd5e1}
+  .bt-row.rank-3 .c-rank{color:var(--warm)}
+  .light .bt-row.rank-2 .c-rank{color:#94a3b8}
+  .bt-row .c-model{
+    display:flex;flex-direction:column;gap:2px;min-width:0;
+  }
+  .bt-row .m-name{
+    font-size:13px;font-weight:600;color:var(--text);
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  }
+  .bt-row .m-id{
+    font-size:10px;color:var(--text-mute);font-family:"JetBrains Mono","Fira Code",Menlo,monospace;
+    opacity:.7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  }
+  .bt-row .c-vendor{
+    display:inline-flex;align-items:center;gap:5px;
+    font-size:11px;font-weight:600;color:var(--text-dim);
+  }
+  .bt-row .vd-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+  .bt-row .c-num{
+    display:flex;align-items:center;justify-content:center;
+    padding:4px 0;border-radius:6px;font-weight:700;font-size:12px;
+    color:var(--text);position:relative;
+  }
+  .bt-row .c-global{font-size:14px;font-weight:800;color:var(--empathy)}
+  /* 分数分级色（热力图） */
+  .v-top{background:rgba(52,211,153,.22);color:var(--empathy)!important}
+  .v-hi {background:rgba(52,211,153,.14);color:var(--empathy)!important}
+  .v-mid{background:rgba(148,163,184,.10);color:var(--text)!important}
+  .v-lo {background:rgba(148,163,184,.06);color:var(--text-dim)!important}
+  .v-vlo{background:transparent;color:var(--text-mute)!important;opacity:.7}
+  .light .v-top{background:rgba(20,184,166,.16);color:#0d9488!important}
+  .light .v-hi {background:rgba(20,184,166,.10);color:#0d9488!important}
+
+  .bench-hint{
+    margin-top:12px;padding:10px 14px;font-size:11px;color:var(--text-mute);
+    background:rgba(52,211,153,.04);border:1px solid rgba(52,211,153,.12);
+    border-radius:var(--radius-md);line-height:1.5;
+  }
+
+  /* ==================== VIEW B: Insights 图表 ==================== */
+  .insight-grid{
+    display:grid;grid-template-columns:1fr 1fr;gap:14px;
+  }
+  .insight-card{padding:18px 20px}
+  .insight-wide{grid-column:1 / -1}
+  .insight-h{
+    display:flex;align-items:center;gap:8px;
+    font-size:14px;font-weight:700;color:var(--text);margin-bottom:4px;
+  }
+  .insight-h svg{width:16px;height:16px;fill:none;stroke:var(--empathy);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+  .insight-sub{font-size:11px;color:var(--text-mute);margin-bottom:14px;line-height:1.5}
+
+  /* 厂商版图（水平条形） */
+  .hbar-list{display:flex;flex-direction:column;gap:8px}
+  .hbar{display:grid;grid-template-columns:110px 1fr 50px;align-items:center;gap:10px;font-size:12px}
+  .hb-lbl{display:inline-flex;align-items:center;gap:6px;font-weight:600;color:var(--text)}
+  .hb-lbl .vd-dot{width:9px;height:9px;border-radius:50%}
+  .hb-track{height:8px;background:rgba(148,163,184,.12);border-radius:4px;overflow:hidden;position:relative}
+  .hb-fill{display:block;height:100%;border-radius:4px;transition:width .4s var(--ease-out)}
+  .hb-val{text-align:right;font-size:11px;color:var(--text-mute);font-variant-numeric:tabular-nums}
+  .hb-val b{color:var(--text);font-weight:800}
+
+  /* 综合分分布直方 */
+  .hist-list{
+    display:grid;grid-template-columns:repeat(8,1fr);gap:6px;align-items:end;
+    height:150px;padding:0 4px 22px;position:relative;
+  }
+  .hist-bar{position:relative;display:flex;flex-direction:column;align-items:center;height:100%;justify-content:flex-end;gap:4px}
+  .hb2-col{
+    display:flex;align-items:flex-start;justify-content:center;
+    width:100%;border-radius:4px 4px 0 0;
+    background:rgba(52,211,153,.35);
+    transition:all .3s var(--ease-out);position:relative;
+  }
+  .hb2-col.v-top{background:linear-gradient(180deg,var(--empathy),rgba(52,211,153,.5))}
+  .hb2-col.v-hi{background:linear-gradient(180deg,var(--ai-2),rgba(34,211,238,.5))}
+  .hb2-col.v-mid{background:rgba(148,163,184,.35)}
+  .hb2-col.v-lo{background:rgba(148,163,184,.2)}
+  .hb2-num{
+    position:absolute;top:-16px;left:0;right:0;text-align:center;
+    font-size:10px;font-weight:800;color:var(--text);
+  }
+  .hb2-lbl{
+    position:absolute;bottom:-18px;left:0;right:0;text-align:center;
+    font-size:9px;color:var(--text-mute);font-variant-numeric:tabular-nums;
+  }
+
+  /* 六类冠军网格 */
+  .champ-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .champ-cell{
+    padding:12px 14px;border-radius:var(--radius-md);
+    background:var(--surface-solid);border:1px solid var(--border);
+    display:flex;flex-direction:column;gap:6px;
+  }
+  .champ-cell .ch-lbl{
+    font-size:11px;color:var(--text-mute);font-weight:700;letter-spacing:.05em;
+    display:flex;align-items:center;gap:5px;
+  }
+  .champ-cell .ch-emo{font-size:13px}
+  .champ-cell .ch-model{
+    font-size:12px;font-weight:600;color:var(--text);
+    display:flex;align-items:center;gap:6px;line-height:1.35;
+  }
+  .champ-cell .ch-model .vd-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+  .champ-cell .ch-scores{
+    display:flex;gap:12px;font-size:10px;color:var(--text-mute);
+    padding-top:4px;border-top:1px dashed var(--border);
+    font-variant-numeric:tabular-nums;
+  }
+  .champ-cell .ch-best b{color:var(--empathy);font-size:12px;font-weight:800;margin-left:2px}
+  .champ-cell .ch-gap b{color:var(--warm);font-size:12px;font-weight:800;margin-left:2px}
+
+  /* 洞察短评 */
+  .takeaway{display:flex;flex-direction:column;gap:8px}
+  .takeaway li{
+    padding:10px 14px;font-size:13px;line-height:1.55;color:var(--text-dim);
+    background:var(--surface-solid);border:1px solid var(--border);border-radius:var(--radius-md);
+  }
+  .takeaway li b{color:var(--text)}
+  .takeaway li code{
+    font-family:"JetBrains Mono","Fira Code",Menlo,monospace;font-size:11px;
+    padding:1px 6px;background:var(--surface-hover);border-radius:4px;color:var(--empathy);
+  }
+
+  /* ==================== VIEW C: Category Profile ==================== */
+  .cat-toolbar{gap:8px}
+  .cat-pill{font-size:13px;padding:6px 14px}
+
+  .cat-panel{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px}
+  .cat-panel > .cat-subs{grid-column:1 / -1}
+
+  /* 冠军大卡 */
+  .cat-hero{padding:20px 22px;position:relative;overflow:hidden}
+  .cat-hero::before{
+    content:'';position:absolute;top:-40px;right:-40px;width:180px;height:180px;
+    background:radial-gradient(circle,rgba(52,211,153,.16),transparent 65%);pointer-events:none;
+  }
+  .cat-hero .ch-badge{
+    display:inline-flex;align-items:center;gap:5px;
+    padding:4px 12px;font-size:11px;font-weight:700;letter-spacing:.06em;
+    background:rgba(52,211,153,.14);color:var(--empathy);border-radius:var(--radius-full);
+    text-transform:uppercase;
+  }
+  .cat-hero .ch-title{
+    display:flex;align-items:center;gap:8px;
+    font-size:18px;font-weight:700;color:var(--text);margin-top:10px;
+  }
+  .cat-hero .ch-title .vd-dot{width:12px;height:12px;border-radius:50%}
+  .cat-hero .ch-id{
+    font-size:11px;color:var(--text-mute);
+    font-family:"JetBrains Mono","Fira Code",Menlo,monospace;margin-top:2px;
+  }
+  .cat-hero .ch-big{margin:14px 0 4px;display:flex;align-items:baseline;gap:10px}
+  .cat-hero .ch-big-num{
+    font-size:52px;font-weight:900;line-height:1;color:var(--empathy);
+    font-variant-numeric:tabular-nums;letter-spacing:-.02em;
+  }
+  .cat-hero .ch-big-lbl{font-size:11px;color:var(--text-mute);font-weight:600}
+  .cat-hero .ch-sub{
+    margin-top:16px;padding-top:14px;border-top:1px dashed var(--border);
+  }
+  .cat-hero .ch-sub-h{
+    font-size:10px;color:var(--text-mute);font-weight:800;letter-spacing:.08em;
+    text-transform:uppercase;margin-bottom:8px;
+  }
+  .cat-hero .ch-sub-row{
+    display:grid;grid-template-columns:120px 1fr 46px;
+    align-items:center;gap:10px;padding:5px 0;font-size:12px;
+  }
+  .cat-hero .csr-lbl{color:var(--text-dim);font-weight:500}
+  .cat-hero .csr-bar{height:6px;background:rgba(148,163,184,.14);border-radius:3px;overflow:hidden}
+  .cat-hero .csr-fill{
+    display:block;height:100%;border-radius:3px;
+    background:linear-gradient(90deg,var(--empathy),var(--ai-2));
+    transition:width .5s var(--ease-out);
+  }
+  .cat-hero .csr-fill.v-top{background:linear-gradient(90deg,var(--empathy),#22d3ee)}
+  .cat-hero .csr-fill.v-hi{background:linear-gradient(90deg,#22d3ee,var(--empathy));opacity:.85}
+  .cat-hero .csr-fill.v-mid{background:rgba(148,163,184,.5)}
+  .cat-hero .csr-fill.v-lo{background:rgba(148,163,184,.35)}
+  .cat-hero .csr-val{
+    text-align:right;font-size:12px;font-weight:800;color:var(--text);
+    font-variant-numeric:tabular-nums;
+  }
+  .cat-hero .csr-val.v-top,.cat-hero .csr-val.v-hi{color:var(--empathy)}
+
+  /* 类别 Top 10 */
+  .cat-top{padding:18px 20px}
+  .ct-h{
+    font-size:13px;font-weight:800;color:var(--text);margin-bottom:14px;
+    letter-spacing:-.02em;
+  }
+  .ct-list{display:flex;flex-direction:column;gap:6px}
+  .ct-row{
+    display:grid;grid-template-columns:24px 1fr 100px 42px;align-items:center;gap:10px;
+    padding:6px 4px;font-size:12px;
+    border-radius:var(--radius-sm);transition:background .15s var(--ease-out);
+  }
+  .ct-row:hover{background:var(--surface-hover)}
+  .ct-rank{font-size:11px;font-weight:800;color:var(--text-mute);text-align:center;font-variant-numeric:tabular-nums}
+  .ct-list .ct-row:nth-child(1) .ct-rank{color:var(--gold)}
+  .ct-list .ct-row:nth-child(2) .ct-rank{color:#cbd5e1}
+  .ct-list .ct-row:nth-child(3) .ct-rank{color:var(--warm)}
+  .ct-model{
+    display:flex;align-items:center;gap:6px;
+    font-size:12px;color:var(--text);font-weight:500;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;
+  }
+  .ct-model .vd-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+  .ct-bar-wrap{height:6px;background:rgba(148,163,184,.12);border-radius:3px;overflow:hidden}
+  .ct-bar{
+    display:block;height:100%;border-radius:3px;
+    background:linear-gradient(90deg,var(--empathy),var(--ai-2));
+    transition:width .5s var(--ease-out);
+  }
+  .ct-bar.v-mid{background:rgba(148,163,184,.4)}
+  .ct-bar.v-lo{background:rgba(148,163,184,.28)}
+  .ct-val{text-align:right;font-size:12px;font-weight:800;color:var(--text);font-variant-numeric:tabular-nums}
+  .ct-val.v-top,.ct-val.v-hi{color:var(--empathy)}
+
+  /* 子任务全景表 */
+  .cat-subs{padding:18px 20px}
+  .ct-subs-h{
+    display:grid;grid-template-columns:1.3fr 1.6fr 80px 80px;gap:12px;
+    padding:8px 4px;font-size:10px;color:var(--text-mute);font-weight:800;
+    letter-spacing:.08em;text-transform:uppercase;
+    border-bottom:1px solid var(--border);
+  }
+  .ct-subs-h span:nth-child(3),.ct-subs-h span:nth-child(4){text-align:right}
+  .ct-subs-row{
+    display:grid;grid-template-columns:1.3fr 1.6fr 80px 80px;gap:12px;
+    align-items:center;padding:10px 4px;font-size:12px;
+    border-top:1px solid rgba(148,163,184,.05);
+  }
+  .csb-lbl{display:flex;flex-direction:column;gap:2px;min-width:0}
+  .csb-name{font-weight:600;color:var(--text)}
+  .csb-code{
+    font-family:"JetBrains Mono","Fira Code",Menlo,monospace;font-size:10px;
+    color:var(--text-mute);opacity:.75;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  }
+  .csb-best{display:flex;flex-direction:column;gap:2px;min-width:0}
+  .csb-best b{
+    color:var(--empathy);font-weight:800;font-size:14px;
+    font-variant-numeric:tabular-nums;line-height:1;
+  }
+  .csb-model{
+    font-size:11px;color:var(--text-dim);
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  }
+  .csb-med{text-align:right;font-size:12px;color:var(--text-dim);font-variant-numeric:tabular-nums}
+  .csb-gap{text-align:right;font-size:12px;color:var(--warm);font-weight:700;font-variant-numeric:tabular-nums}
+
+  /* 响应式 */
+  @media (max-width:960px){
+    .bt-head, .bt-row{
+      grid-template-columns: 36px 1fr 100px 60px repeat(6, 44px);
+      font-size:11px;padding:8px 10px;
+    }
+    .bt-row .m-id{display:none}
+    .insight-grid{grid-template-columns:1fr}
+    .champ-grid{grid-template-columns:repeat(2,1fr)}
+    .cat-panel{grid-template-columns:1fr}
+  }
+  @media (max-width:640px){
+    .bt-head, .bt-row{
+      grid-template-columns: 30px 1fr 74px 52px repeat(6, 36px);
+      font-size:10px;gap:4px;padding:8px 8px;
+    }
+    .bt-row .m-name{font-size:11px}
+    .bt-row .c-vendor{font-size:10px}
+    .tb-search{min-width:100%;order:99}
+    .cat-hero .ch-big-num{font-size:42px}
+    .champ-grid{grid-template-columns:1fr}
+    .ct-subs-h,.ct-subs-row{grid-template-columns:1.3fr 1.6fr 60px 60px;gap:6px}
+  }
+
   @media (max-width:640px){
     .row{padding:14px;flex-wrap:wrap}
     .row .body{flex:1 1 100%}
@@ -544,6 +921,11 @@
             <span>AI 圈大事</span>
             <span class="badge" style="margin-left:auto;font-size:10px;padding:2px 8px;border-radius:999px;background:var(--surface-hover);color:var(--text-mute);font-weight:700">20</span>
           </a></li>
+          <li><a href="#" data-tab="bench">
+            <span style="font-size:14px;width:18px;text-align:center">🧪</span>
+            <span>模型跑分</span>
+            <span class="badge" style="margin-left:auto;font-size:10px;padding:2px 8px;border-radius:999px;background:var(--surface-hover);color:var(--text-mute);font-weight:700">10</span>
+          </a></li>
         </ul>
         <div class="side-title" style="margin-top:12px">候补中 · P1</div>
         <p class="side-empty">🔥 HN 全站热榜 · 📉 裁员/融资 · 📢 AI 官方公告 · 🇨🇳 国内技术圈</p>
@@ -590,11 +972,12 @@
           <h2 class="section-h">
             <svg viewBox="0 0 24 24" style="stroke:var(--ai-1);fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
             专题 · 每小时更新
-            <span class="count">共 2 个 · 4 个候补中</span>
+            <span class="count">共 3 个 · 4 个候补中</span>
           </h2>
           <div class="tabs" role="tablist" aria-label="专题切换">
             <button class="tab active" type="button" role="tab" aria-selected="true" data-tab="github"><span class="emo">🌟</span>GitHub 每日 Star 榜<span class="cnt">25</span></button>
             <button class="tab" type="button" role="tab" aria-selected="false" data-tab="ai"><span class="emo">🤖</span>AI 圈大事<span class="cnt">20</span></button>
+            <button class="tab" type="button" role="tab" aria-selected="false" data-tab="bench"><span class="emo">🧪</span>模型跑分<span class="cnt">10</span></button>
           </div>
         </section>
 
@@ -969,9 +1352,1511 @@
 
         </div>
 
+        <!-- ============ Tab 3: 模型跑分（LiveBench 风格三视图） ============ -->
+        <div class="feed bench-tab" id="feed-bench" role="tabpanel" aria-label="模型跑分" hidden>
+
+          <!-- 视图段控（Leaderboard / Insights / Category Profile） -->
+          <div class="bench-viewbar" role="tablist" aria-label="视图切换">
+            <button class="bv-tab active" type="button" role="tab" aria-selected="true" data-view="board">
+              <svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+              Leaderboard <span class="bv-cnt">20</span>
+            </button>
+            <button class="bv-tab" type="button" role="tab" aria-selected="false" data-view="insights">
+              <svg viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+              Insights
+            </button>
+            <button class="bv-tab" type="button" role="tab" aria-selected="false" data-view="category">
+              <svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 22 12 18.56 5.82 22 7 14.14l-5-4.87 6.91-1.01L12 2z"/></svg>
+              Category Profile
+            </button>
+            <span class="bv-meta">LiveBench · 快照 2025-11-25</span>
+          </div>
+
+          <!-- ==================== VIEW A: LEADERBOARD ==================== -->
+          <div class="bench-view" id="bview-board">
+            <!-- 顶部工具栏：排序 + 厂商 pill + 搜索 -->
+            <div class="bench-toolbar">
+              <div class="tb-group">
+                <span class="tb-lbl">排序</span>
+                <button class="tb-pill active" type="button" role="tab" aria-selected="true" data-sort="global">综合均值</button>
+                <button class="tb-pill" type="button" role="tab" aria-selected="false" data-sort="reasoning">🧠 推理</button>
+                <button class="tb-pill" type="button" role="tab" aria-selected="false" data-sort="coding">💻 编程</button>
+                <button class="tb-pill" type="button" role="tab" aria-selected="false" data-sort="math">📐 数学</button>
+                <button class="tb-pill" type="button" role="tab" aria-selected="false" data-sort="data">📊 数据</button>
+                <button class="tb-pill" type="button" role="tab" aria-selected="false" data-sort="language">📝 语言</button>
+                <button class="tb-pill" type="button" role="tab" aria-selected="false" data-sort="if">🎯 IF</button>
+              </div>
+              <div class="tb-group">
+                <span class="tb-lbl">厂商</span>
+                <button class="tb-pill vendor active" type="button" aria-pressed="true" data-vendor="all">全部</button>
+                <button class="tb-pill vendor" type="button" aria-pressed="false" data-vendor="OpenAI">OpenAI</button>
+                <button class="tb-pill vendor" type="button" aria-pressed="false" data-vendor="Anthropic">Anthropic</button>
+                <button class="tb-pill vendor" type="button" aria-pressed="false" data-vendor="Google">Google</button>
+                <button class="tb-pill vendor" type="button" aria-pressed="false" data-vendor="DeepSeek">DeepSeek</button>
+                <button class="tb-pill vendor" type="button" aria-pressed="false" data-vendor="xAI">xAI</button>
+              </div>
+              <div class="tb-group tb-search">
+                <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+                <input type="text" placeholder="搜索模型 (如 opus / gemini / codex)" aria-label="搜索模型">
+              </div>
+            </div>
+
+            <!-- 大表格 -->
+            <div class="bench-table" role="table" aria-label="模型跑分排行">
+              <div class="bt-head" role="row">
+                <span class="c-rank">#</span>
+                <span class="c-model">模型</span>
+                <span class="c-vendor">厂商</span>
+                <span class="c-num c-global">综合</span>
+                <span class="c-num" title="推理">🧠</span>
+                <span class="c-num" title="编程">💻</span>
+                <span class="c-num" title="数学">📐</span>
+                <span class="c-num" title="数据分析">📊</span>
+                <span class="c-num" title="语言">📝</span>
+                <span class="c-num" title="指令 (IF)">🎯</span>
+              </div>
+              <a class="bt-row rank-1" role="row" data-vendor="OpenAI" data-model="gpt-5.1-codex-max-xhigh" href="https://livebench.ai/" target="_blank" rel="noopener">
+                <span class="c-rank">1</span>
+                <span class="c-model">
+                  <span class="m-name">GPT-5.1 Codex Max · xhigh</span>
+                  <span class="m-id">gpt-5.1-codex-max-xhigh</span>
+                </span>
+                <span class="c-vendor"><span class="vd-dot" style="background:#10a37f"></span>OpenAI</span>
+                <span class="c-num c-global"><b>80.2</b></span>
+                <span class="c-num v-top" title="推理"><span class="hm">91.0</span></span>
+                <span class="c-num v-lo" title="编程"><span class="hm">64.0</span></span>
+                <span class="c-num v-top" title="数学"><span class="hm">90.9</span></span>
+                <span class="c-num v-lo" title="数据分析"><span class="hm">67.3</span></span>
+                <span class="c-num v-mid" title="语言"><span class="hm">77.6</span></span>
+                <span class="c-num v-top" title="指令 (IF)"><span class="hm">90.4</span></span>
+              </a>
+              <a class="bt-row rank-2" role="row" data-vendor="OpenAI" data-model="gpt-5.1-codex-max" href="https://livebench.ai/" target="_blank" rel="noopener">
+                <span class="c-rank">2</span>
+                <span class="c-model">
+                  <span class="m-name">GPT-5.1 Codex Max</span>
+                  <span class="m-id">gpt-5.1-codex-max</span>
+                </span>
+                <span class="c-vendor"><span class="vd-dot" style="background:#10a37f"></span>OpenAI</span>
+                <span class="c-num c-global"><b>80.0</b></span>
+                <span class="c-num v-top" title="推理"><span class="hm">93.9</span></span>
+                <span class="c-num v-lo" title="编程"><span class="hm">66.6</span></span>
+                <span class="c-num v-top" title="数学"><span class="hm">92.9</span></span>
+                <span class="c-num v-lo" title="数据分析"><span class="hm">67.0</span></span>
+                <span class="c-num v-mid" title="语言"><span class="hm">72.8</span></span>
+                <span class="c-num v-hi" title="指令 (IF)"><span class="hm">86.5</span></span>
+              </a>
+              <a class="bt-row rank-3" role="row" data-vendor="OpenAI" data-model="gpt-5.1-codex-max-high" href="https://livebench.ai/" target="_blank" rel="noopener">
+                <span class="c-rank">3</span>
+                <span class="c-model">
+                  <span class="m-name">GPT-5.1 Codex Max · high</span>
+                  <span class="m-id">gpt-5.1-codex-max-high</span>
+                </span>
+                <span class="c-vendor"><span class="vd-dot" style="background:#10a37f"></span>OpenAI</span>
+                <span class="c-num c-global"><b>79.3</b></span>
+                <span class="c-num v-top" title="推理"><span class="hm">93.0</span></span>
+                <span class="c-num v-lo" title="编程"><span class="hm">64.3</span></span>
+                <span class="c-num v-top" title="数学"><span class="hm">90.6</span></span>
+                <span class="c-num v-lo" title="数据分析"><span class="hm">67.6</span></span>
+                <span class="c-num v-mid" title="语言"><span class="hm">75.6</span></span>
+                <span class="c-num v-hi" title="指令 (IF)"><span class="hm">84.6</span></span>
+              </a>
+              <a class="bt-row " role="row" data-vendor="Anthropic" data-model="claude-opus-4-5-20251101-thinking-64k-high-effort" href="https://livebench.ai/" target="_blank" rel="noopener">
+                <span class="c-rank">4</span>
+                <span class="c-model">
+                  <span class="m-name">Claude Opus 4.5 · thinking-64k / high</span>
+                  <span class="m-id">claude-opus-4-5-20251101-thinking-64k-high-effort</span>
+                </span>
+                <span class="c-vendor"><span class="vd-dot" style="background:#cc785c"></span>Anthropic</span>
+                <span class="c-num c-global"><b>78.6</b></span>
+                <span class="c-num v-hi" title="推理"><span class="hm">86.8</span></span>
+                <span class="c-num v-lo" title="编程"><span class="hm">69.9</span></span>
+                <span class="c-num v-top" title="数学"><span class="hm">94.5</span></span>
+                <span class="c-num v-mid" title="数据分析"><span class="hm">70.1</span></span>
+                <span class="c-num v-mid" title="语言"><span class="hm">71.3</span></span>
+                <span class="c-num v-mid" title="指令 (IF)"><span class="hm">78.8</span></span>
+              </a>
+              <a class="bt-row " role="row" data-vendor="OpenAI" data-model="gpt-5-pro-2025-10-06" href="https://livebench.ai/" target="_blank" rel="noopener">
+                <span class="c-rank">5</span>
+                <span class="c-model">
+                  <span class="m-name">GPT-5 Pro</span>
+                  <span class="m-id">gpt-5-pro-2025-10-06</span>
+                </span>
+                <span class="c-vendor"><span class="vd-dot" style="background:#10a37f"></span>OpenAI</span>
+                <span class="c-num c-global"><b>78.0</b></span>
+                <span class="c-num v-top" title="推理"><span class="hm">91.0</span></span>
+                <span class="c-num v-lo" title="编程"><span class="hm">59.8</span></span>
+                <span class="c-num v-top" title="数学"><span class="hm">94.2</span></span>
+                <span class="c-num v-lo" title="数据分析"><span class="hm">69.6</span></span>
+                <span class="c-num v-mid" title="语言"><span class="hm">72.3</span></span>
+                <span class="c-num v-hi" title="指令 (IF)"><span class="hm">80.8</span></span>
+              </a>
+              <a class="bt-row " role="row" data-vendor="Google" data-model="gemini-3-pro-preview-11-2025-high" href="https://livebench.ai/" target="_blank" rel="noopener">
+                <span class="c-rank">6</span>
+                <span class="c-model">
+                  <span class="m-name">Gemini 3 Pro · preview / high</span>
+                  <span class="m-id">gemini-3-pro-preview-11-2025-high</span>
+                </span>
+                <span class="c-vendor"><span class="vd-dot" style="background:#4285f4"></span>Google</span>
+                <span class="c-num c-global"><b>77.2</b></span>
+                <span class="c-num v-hi" title="推理"><span class="hm">81.4</span></span>
+                <span class="c-num v-lo" title="编程"><span class="hm">62.8</span></span>
+                <span class="c-num v-top" title="数学"><span class="hm">94.1</span></span>
+                <span class="c-num v-mid" title="数据分析"><span class="hm">73.2</span></span>
+                <span class="c-num v-mid" title="语言"><span class="hm">74.6</span></span>
+                <span class="c-num v-mid" title="指令 (IF)"><span class="hm">76.9</span></span>
+              </a>
+              <a class="bt-row " role="row" data-vendor="OpenAI" data-model="gpt-5.2-2025-12-11-high" href="https://livebench.ai/" target="_blank" rel="noopener">
+                <span class="c-rank">7</span>
+                <span class="c-model">
+                  <span class="m-name">GPT-5.2 · high</span>
+                  <span class="m-id">gpt-5.2-2025-12-11-high</span>
+                </span>
+                <span class="c-vendor"><span class="vd-dot" style="background:#10a37f"></span>OpenAI</span>
+                <span class="c-num c-global"><b>77.2</b></span>
+                <span class="c-num v-top" title="推理"><span class="hm">90.0</span></span>
+                <span class="c-num v-lo" title="编程"><span class="hm">61.4</span></span>
+                <span class="c-num v-top" title="数学"><span class="hm">93.6</span></span>
+                <span class="c-num v-lo" title="数据分析"><span class="hm">68.0</span></span>
+                <span class="c-num v-mid" title="语言"><span class="hm">71.3</span></span>
+                <span class="c-num v-mid" title="指令 (IF)"><span class="hm">78.8</span></span>
+              </a>
+              <a class="bt-row " role="row" data-vendor="Anthropic" data-model="claude-opus-4-5-20251101-thinking-64k-medium-effort" href="https://livebench.ai/" target="_blank" rel="noopener">
+                <span class="c-rank">8</span>
+                <span class="c-model">
+                  <span class="m-name">Claude Opus 4.5 · thinking-64k / med</span>
+                  <span class="m-id">claude-opus-4-5-20251101-thinking-64k-medium-effort</span>
+                </span>
+                <span class="c-vendor"><span class="vd-dot" style="background:#cc785c"></span>Anthropic</span>
+                <span class="c-num c-global"><b>76.7</b></span>
+                <span class="c-num v-top" title="推理"><span class="hm">90.9</span></span>
+                <span class="c-num v-lo" title="编程"><span class="hm">66.0</span></span>
+                <span class="c-num v-top" title="数学"><span class="hm">93.0</span></span>
+                <span class="c-num v-lo" title="数据分析"><span class="hm">67.2</span></span>
+                <span class="c-num v-mid" title="语言"><span class="hm">70.1</span></span>
+                <span class="c-num v-mid" title="指令 (IF)"><span class="hm">73.1</span></span>
+              </a>
+              <a class="bt-row " role="row" data-vendor="OpenAI" data-model="gpt-5.2-2025-12-11-medium" href="https://livebench.ai/" target="_blank" rel="noopener">
+                <span class="c-rank">9</span>
+                <span class="c-model">
+                  <span class="m-name">GPT-5.2 · med</span>
+                  <span class="m-id">gpt-5.2-2025-12-11-medium</span>
+                </span>
+                <span class="c-vendor"><span class="vd-dot" style="background:#10a37f"></span>OpenAI</span>
+                <span class="c-num c-global"><b>76.6</b></span>
+                <span class="c-num v-top" title="推理"><span class="hm">91.0</span></span>
+                <span class="c-num v-lo" title="编程"><span class="hm">59.8</span></span>
+                <span class="c-num v-top" title="数学"><span class="hm">93.4</span></span>
+                <span class="c-num v-lo" title="数据分析"><span class="hm">65.4</span></span>
+                <span class="c-num v-lo" title="语言"><span class="hm">67.3</span></span>
+                <span class="c-num v-hi" title="指令 (IF)"><span class="hm">82.7</span></span>
+              </a>
+              <a class="bt-row " role="row" data-vendor="OpenAI" data-model="gpt-5.1-2025-11-13-high" href="https://livebench.ai/" target="_blank" rel="noopener">
+                <span class="c-rank">10</span>
+                <span class="c-model">
+                  <span class="m-name">GPT-5.1 · high</span>
+                  <span class="m-id">gpt-5.1-2025-11-13-high</span>
+                </span>
+                <span class="c-vendor"><span class="vd-dot" style="background:#10a37f"></span>OpenAI</span>
+                <span class="c-num c-global"><b>76.3</b></span>
+                <span class="c-num v-hi" title="推理"><span class="hm">86.1</span></span>
+                <span class="c-num v-lo" title="编程"><span class="hm">61.0</span></span>
+                <span class="c-num v-top" title="数学"><span class="hm">93.5</span></span>
+                <span class="c-num v-lo" title="数据分析"><span class="hm">68.2</span></span>
+                <span class="c-num v-mid" title="语言"><span class="hm">72.2</span></span>
+                <span class="c-num v-mid" title="指令 (IF)"><span class="hm">76.9</span></span>
+              </a>
+              <a class="bt-row " role="row" data-vendor="Google" data-model="gemini-3-flash-preview-high" href="https://livebench.ai/" target="_blank" rel="noopener">
+                <span class="c-rank">11</span>
+                <span class="c-model">
+                  <span class="m-name">Gemini 3 Flash · preview / high</span>
+                  <span class="m-id">gemini-3-flash-preview-high</span>
+                </span>
+                <span class="c-vendor"><span class="vd-dot" style="background:#4285f4"></span>Google</span>
+                <span class="c-num c-global"><b>75.8</b></span>
+                <span class="c-num v-mid" title="推理"><span class="hm">71.8</span></span>
+                <span class="c-num v-lo" title="编程"><span class="hm">53.6</span></span>
+                <span class="c-num v-top" title="数学"><span class="hm">93.6</span></span>
+                <span class="c-num v-mid" title="数据分析"><span class="hm">71.7</span></span>
+                <span class="c-num v-hi" title="语言"><span class="hm">81.2</span></span>
+                <span class="c-num v-hi" title="指令 (IF)"><span class="hm">82.7</span></span>
+              </a>
+              <a class="bt-row " role="row" data-vendor="OpenAI" data-model="gpt-5.1-codex" href="https://livebench.ai/" target="_blank" rel="noopener">
+                <span class="c-rank">12</span>
+                <span class="c-model">
+                  <span class="m-name">GPT-5.1 Codex</span>
+                  <span class="m-id">gpt-5.1-codex</span>
+                </span>
+                <span class="c-vendor"><span class="vd-dot" style="background:#10a37f"></span>OpenAI</span>
+                <span class="c-num c-global"><b>75.3</b></span>
+                <span class="c-num v-top" title="推理"><span class="hm">93.5</span></span>
+                <span class="c-num v-lo" title="编程"><span class="hm">60.7</span></span>
+                <span class="c-num v-top" title="数学"><span class="hm">91.1</span></span>
+                <span class="c-num v-lo" title="数据分析"><span class="hm">59.8</span></span>
+                <span class="c-num v-mid" title="语言"><span class="hm">70.0</span></span>
+                <span class="c-num v-mid" title="指令 (IF)"><span class="hm">76.9</span></span>
+              </a>
+              <a class="bt-row " role="row" data-vendor="Anthropic" data-model="claude-sonnet-4-5-20250929-thinking-64k" href="https://livebench.ai/" target="_blank" rel="noopener">
+                <span class="c-rank">13</span>
+                <span class="c-model">
+                  <span class="m-name">Claude Sonnet 4.5 · thinking-64k</span>
+                  <span class="m-id">claude-sonnet-4-5-20250929-thinking-64k</span>
+                </span>
+                <span class="c-vendor"><span class="vd-dot" style="background:#cc785c"></span>Anthropic</span>
+                <span class="c-num c-global"><b>74.5</b></span>
+                <span class="c-num v-hi" title="推理"><span class="hm">81.8</span></span>
+                <span class="c-num v-lo" title="编程"><span class="hm">64.1</span></span>
+                <span class="c-num v-top" title="数学"><span class="hm">90.1</span></span>
+                <span class="c-num v-lo" title="数据分析"><span class="hm">68.5</span></span>
+                <span class="c-num v-lo" title="语言"><span class="hm">63.5</span></span>
+                <span class="c-num v-mid" title="指令 (IF)"><span class="hm">78.8</span></span>
+              </a>
+              <a class="bt-row " role="row" data-vendor="OpenAI" data-model="gpt-5.1-2025-11-13-medium" href="https://livebench.ai/" target="_blank" rel="noopener">
+                <span class="c-rank">14</span>
+                <span class="c-model">
+                  <span class="m-name">GPT-5.1 · med</span>
+                  <span class="m-id">gpt-5.1-2025-11-13-medium</span>
+                </span>
+                <span class="c-vendor"><span class="vd-dot" style="background:#10a37f"></span>OpenAI</span>
+                <span class="c-num c-global"><b>74.1</b></span>
+                <span class="c-num v-mid" title="推理"><span class="hm">78.5</span></span>
+                <span class="c-num v-lo" title="编程"><span class="hm">62.3</span></span>
+                <span class="c-num v-top" title="数学"><span class="hm">91.3</span></span>
+                <span class="c-num v-lo" title="数据分析"><span class="hm">65.7</span></span>
+                <span class="c-num v-mid" title="语言"><span class="hm">70.2</span></span>
+                <span class="c-num v-mid" title="指令 (IF)"><span class="hm">76.9</span></span>
+              </a>
+              <a class="bt-row " role="row" data-vendor="OpenAI" data-model="gpt-5.2-2025-12-11-low" href="https://livebench.ai/" target="_blank" rel="noopener">
+                <span class="c-rank">15</span>
+                <span class="c-model">
+                  <span class="m-name">GPT-5.2 · low</span>
+                  <span class="m-id">gpt-5.2-2025-12-11-low</span>
+                </span>
+                <span class="c-vendor"><span class="vd-dot" style="background:#10a37f"></span>OpenAI</span>
+                <span class="c-num c-global"><b>71.1</b></span>
+                <span class="c-num v-mid" title="推理"><span class="hm">71.0</span></span>
+                <span class="c-num v-lo" title="编程"><span class="hm">59.6</span></span>
+                <span class="c-num v-top" title="数学"><span class="hm">92.6</span></span>
+                <span class="c-num v-lo" title="数据分析"><span class="hm">63.0</span></span>
+                <span class="c-num v-lo" title="语言"><span class="hm">63.6</span></span>
+                <span class="c-num v-mid" title="指令 (IF)"><span class="hm">76.9</span></span>
+              </a>
+              <a class="bt-row " role="row" data-vendor="DeepSeek" data-model="deepseek-v3.2-thinking" href="https://livebench.ai/" target="_blank" rel="noopener">
+                <span class="c-rank">16</span>
+                <span class="c-model">
+                  <span class="m-name">DeepSeek V3.2 · thinking</span>
+                  <span class="m-id">deepseek-v3.2-thinking</span>
+                </span>
+                <span class="c-vendor"><span class="vd-dot" style="background:#4a6cf7"></span>DeepSeek</span>
+                <span class="c-num c-global"><b>70.9</b></span>
+                <span class="c-num v-hi" title="推理"><span class="hm">83.9</span></span>
+                <span class="c-num v-vlo" title="编程"><span class="hm">49.8</span></span>
+                <span class="c-num v-top" title="数学"><span class="hm">92.4</span></span>
+                <span class="c-num v-lo" title="数据分析"><span class="hm">62.4</span></span>
+                <span class="c-num v-lo" title="语言"><span class="hm">59.7</span></span>
+                <span class="c-num v-mid" title="指令 (IF)"><span class="hm">76.9</span></span>
+              </a>
+              <a class="bt-row " role="row" data-vendor="OpenAI" data-model="gpt-5-mini-high" href="https://livebench.ai/" target="_blank" rel="noopener">
+                <span class="c-rank">17</span>
+                <span class="c-model">
+                  <span class="m-name">GPT-5 Mini · high</span>
+                  <span class="m-id">gpt-5-mini-high</span>
+                </span>
+                <span class="c-vendor"><span class="vd-dot" style="background:#10a37f"></span>OpenAI</span>
+                <span class="c-num c-global"><b>69.8</b></span>
+                <span class="c-num v-mid" title="推理"><span class="hm">74.9</span></span>
+                <span class="c-num v-lo" title="编程"><span class="hm">55.3</span></span>
+                <span class="c-num v-top" title="数学"><span class="hm">90.6</span></span>
+                <span class="c-num v-lo" title="数据分析"><span class="hm">61.9</span></span>
+                <span class="c-num v-mid" title="语言"><span class="hm">74.3</span></span>
+                <span class="c-num v-lo" title="指令 (IF)"><span class="hm">61.5</span></span>
+              </a>
+              <a class="bt-row " role="row" data-vendor="DeepSeek" data-model="deepseek-v3.2-speciale" href="https://livebench.ai/" target="_blank" rel="noopener">
+                <span class="c-rank">18</span>
+                <span class="c-model">
+                  <span class="m-name">DeepSeek V3.2 · speciale</span>
+                  <span class="m-id">deepseek-v3.2-speciale</span>
+                </span>
+                <span class="c-vendor"><span class="vd-dot" style="background:#4a6cf7"></span>DeepSeek</span>
+                <span class="c-num c-global"><b>69.2</b></span>
+                <span class="c-num v-hi" title="推理"><span class="hm">82.8</span></span>
+                <span class="c-num v-vlo" title="编程"><span class="hm">32.3</span></span>
+                <span class="c-num v-top" title="数学"><span class="hm">92.5</span></span>
+                <span class="c-num v-lo" title="数据分析"><span class="hm">67.2</span></span>
+                <span class="c-num v-lo" title="语言"><span class="hm">61.5</span></span>
+                <span class="c-num v-mid" title="指令 (IF)"><span class="hm">78.8</span></span>
+              </a>
+              <a class="bt-row " role="row" data-vendor="Anthropic" data-model="claude-4-1-opus-20250805-thinking-32k" href="https://livebench.ai/" target="_blank" rel="noopener">
+                <span class="c-rank">19</span>
+                <span class="c-model">
+                  <span class="m-name">Claude Opus 4.1 · thinking-32k</span>
+                  <span class="m-id">claude-4-1-opus-20250805-thinking-32k</span>
+                </span>
+                <span class="c-vendor"><span class="vd-dot" style="background:#cc785c"></span>Anthropic</span>
+                <span class="c-num c-global"><b>68.9</b></span>
+                <span class="c-num v-mid" title="推理"><span class="hm">76.0</span></span>
+                <span class="c-num v-lo" title="编程"><span class="hm">58.9</span></span>
+                <span class="c-num v-hi" title="数学"><span class="hm">88.9</span></span>
+                <span class="c-num v-lo" title="数据分析"><span class="hm">67.6</span></span>
+                <span class="c-num v-lo" title="语言"><span class="hm">54.6</span></span>
+                <span class="c-num v-lo" title="指令 (IF)"><span class="hm">67.3</span></span>
+              </a>
+              <a class="bt-row " role="row" data-vendor="Anthropic" data-model="claude-opus-4-5-20251101-thinking-64k-low-effort" href="https://livebench.ai/" target="_blank" rel="noopener">
+                <span class="c-rank">20</span>
+                <span class="c-model">
+                  <span class="m-name">Claude Opus 4.5 · thinking-64k / low</span>
+                  <span class="m-id">claude-opus-4-5-20251101-thinking-64k-low-effort</span>
+                </span>
+                <span class="c-vendor"><span class="vd-dot" style="background:#cc785c"></span>Anthropic</span>
+                <span class="c-num c-global"><b>68.6</b></span>
+                <span class="c-num v-mid" title="推理"><span class="hm">79.0</span></span>
+                <span class="c-num v-lo" title="编程"><span class="hm">61.0</span></span>
+                <span class="c-num v-hi" title="数学"><span class="hm">87.5</span></span>
+                <span class="c-num v-lo" title="数据分析"><span class="hm">64.3</span></span>
+                <span class="c-num v-lo" title="语言"><span class="hm">64.1</span></span>
+                <span class="c-num v-lo" title="指令 (IF)"><span class="hm">55.8</span></span>
+              </a>
+            </div>
+            <p class="bench-hint">点击行 → 打开 LiveBench 原榜。颜色越绿越好，柱越长越强。榜单每 1-2 月由 LiveBench 官方更新一次快照，Alike 每 6 小时探测最新可用日期。</p>
+          </div>
+          <!-- ==================== VIEW B: INSIGHTS ==================== -->
+          <div class="bench-view" id="bview-insights" hidden>
+            <div class="insight-grid">
+              <section class="insight-card glass-card">
+                <h3 class="insight-h">
+                  <svg viewBox="0 0 24 24"><path d="M21 21H4.6c-.55 0-.6-.05-.6-.6V3"/><path d="M20 8h-6l4-4-4-4"/></svg>
+                  Top 20 · 厂商版图
+                </h3>
+                <p class="insight-sub">前 20 名里各家占几席，一眼看清"谁在真榜上"</p>
+                <ul class="hbar-list">
+                  <li class="hbar">
+                    <span class="hb-lbl"><span class="vd-dot" style="background:#10a37f"></span>OpenAI</span>
+                    <span class="hb-track"><span class="hb-fill" style="width:55%;background:linear-gradient(90deg,#10a37f,#10a37fcc)"></span></span>
+                    <span class="hb-val"><b>11</b>/20</span>
+                  </li>
+                  <li class="hbar">
+                    <span class="hb-lbl"><span class="vd-dot" style="background:#cc785c"></span>Anthropic</span>
+                    <span class="hb-track"><span class="hb-fill" style="width:25%;background:linear-gradient(90deg,#cc785c,#cc785ccc)"></span></span>
+                    <span class="hb-val"><b>5</b>/20</span>
+                  </li>
+                  <li class="hbar">
+                    <span class="hb-lbl"><span class="vd-dot" style="background:#4285f4"></span>Google</span>
+                    <span class="hb-track"><span class="hb-fill" style="width:10%;background:linear-gradient(90deg,#4285f4,#4285f4cc)"></span></span>
+                    <span class="hb-val"><b>2</b>/20</span>
+                  </li>
+                  <li class="hbar">
+                    <span class="hb-lbl"><span class="vd-dot" style="background:#4a6cf7"></span>DeepSeek</span>
+                    <span class="hb-track"><span class="hb-fill" style="width:10%;background:linear-gradient(90deg,#4a6cf7,#4a6cf7cc)"></span></span>
+                    <span class="hb-val"><b>2</b>/20</span>
+                  </li>
+                </ul>
+              </section>
+              <section class="insight-card glass-card">
+                <h3 class="insight-h">
+                  <svg viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                  综合分分布
+                </h3>
+                <p class="insight-sub">共 <b>65</b> 个模型 · 均值 <b>61.5</b> · 中位 <b>62.2</b></p>
+                <ul class="hist-list">
+                  <li class="hist-bar" title="30-40 分：1 个模型">
+                    <span class="hb2-col v-lo" style="height:5%"><span class="hb2-num">1</span></span>
+                    <span class="hb2-lbl">30–40</span>
+                  </li>
+                  <li class="hist-bar" title="40-50 分：10 个模型">
+                    <span class="hb2-col v-lo" style="height:52%"><span class="hb2-num">10</span></span>
+                    <span class="hb2-lbl">40–50</span>
+                  </li>
+                  <li class="hist-bar" title="50-60 分：19 个模型">
+                    <span class="hb2-col v-lo" style="height:100%"><span class="hb2-num">19</span></span>
+                    <span class="hb2-lbl">50–60</span>
+                  </li>
+                  <li class="hist-bar" title="60-65 分：6 个模型">
+                    <span class="hb2-col v-lo" style="height:31%"><span class="hb2-num">6</span></span>
+                    <span class="hb2-lbl">60–65</span>
+                  </li>
+                  <li class="hist-bar" title="65-70 分：13 个模型">
+                    <span class="hb2-col v-mid" style="height:68%"><span class="hb2-num">13</span></span>
+                    <span class="hb2-lbl">65–70</span>
+                  </li>
+                  <li class="hist-bar" title="70-75 分：4 个模型">
+                    <span class="hb2-col v-mid" style="height:21%"><span class="hb2-num">4</span></span>
+                    <span class="hb2-lbl">70–75</span>
+                  </li>
+                  <li class="hist-bar" title="75-80 分：10 个模型">
+                    <span class="hb2-col v-hi" style="height:52%"><span class="hb2-num">10</span></span>
+                    <span class="hb2-lbl">75–80</span>
+                  </li>
+                  <li class="hist-bar" title="80-85 分：2 个模型">
+                    <span class="hb2-col v-top" style="height:10%"><span class="hb2-num">2</span></span>
+                    <span class="hb2-lbl">80–85</span>
+                  </li>
+                </ul>
+              </section>
+              <section class="insight-card glass-card insight-wide">
+                <h3 class="insight-h">
+                  <svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 22 12 18.56 5.82 22 7 14.14l-5-4.87 6.91-1.01L12 2z"/></svg>
+                  六大类冠军 & 中位数
+                </h3>
+                <p class="insight-sub">"谁擅长什么"一目了然——差距最大的类别就是当前竞争最激烈的战场</p>
+                <div class="champ-grid">
+                  <div class="champ-cell">
+                    <div class="ch-lbl"><span class="ch-emo">🧠</span>推理</div>
+                    <div class="ch-model"><span class="vd-dot" style="background:#1d9bf0"></span>Grok 4.1 Fast · reasoning</div>
+                    <div class="ch-scores">
+                      <span class="ch-best" title="冠军分">冠军 <b>94.6</b></span>
+                      <span class="ch-med" title="中位数">中位 61.9</span>
+                      <span class="ch-gap" title="冠军领先中位数的差距">领先 <b>+32.7</b></span>
+                    </div>
+                  </div>
+                  <div class="champ-cell">
+                    <div class="ch-lbl"><span class="ch-emo">💻</span>编程</div>
+                    <div class="ch-model"><span class="vd-dot" style="background:#cc785c"></span>Claude Opus 4.5 · thinking-64k / high</div>
+                    <div class="ch-scores">
+                      <span class="ch-best" title="冠军分">冠军 <b>69.9</b></span>
+                      <span class="ch-med" title="中位数">中位 52.0</span>
+                      <span class="ch-gap" title="冠军领先中位数的差距">领先 <b>+17.9</b></span>
+                    </div>
+                  </div>
+                  <div class="champ-cell">
+                    <div class="ch-lbl"><span class="ch-emo">📐</span>数学</div>
+                    <div class="ch-model"><span class="vd-dot" style="background:#cc785c"></span>Claude Opus 4.5 · thinking-64k / high</div>
+                    <div class="ch-scores">
+                      <span class="ch-best" title="冠军分">冠军 <b>94.5</b></span>
+                      <span class="ch-med" title="中位数">中位 86.1</span>
+                      <span class="ch-gap" title="冠军领先中位数的差距">领先 <b>+8.4</b></span>
+                    </div>
+                  </div>
+                  <div class="champ-cell">
+                    <div class="ch-lbl"><span class="ch-emo">📊</span>数据分析</div>
+                    <div class="ch-model"><span class="vd-dot" style="background:#4285f4"></span>Gemini 3 Pro · preview / high</div>
+                    <div class="ch-scores">
+                      <span class="ch-best" title="冠军分">冠军 <b>73.2</b></span>
+                      <span class="ch-med" title="中位数">中位 63.0</span>
+                      <span class="ch-gap" title="冠军领先中位数的差距">领先 <b>+10.2</b></span>
+                    </div>
+                  </div>
+                  <div class="champ-cell">
+                    <div class="ch-lbl"><span class="ch-emo">📝</span>语言</div>
+                    <div class="ch-model"><span class="vd-dot" style="background:#4285f4"></span>Gemini 3 Flash · preview / high</div>
+                    <div class="ch-scores">
+                      <span class="ch-best" title="冠军分">冠军 <b>81.2</b></span>
+                      <span class="ch-med" title="中位数">中位 49.3</span>
+                      <span class="ch-gap" title="冠军领先中位数的差距">领先 <b>+31.9</b></span>
+                    </div>
+                  </div>
+                  <div class="champ-cell">
+                    <div class="ch-lbl"><span class="ch-emo">🎯</span>指令 (IF)</div>
+                    <div class="ch-model"><span class="vd-dot" style="background:#10a37f"></span>GPT-5.1 Codex Max · xhigh</div>
+                    <div class="ch-scores">
+                      <span class="ch-best" title="冠军分">冠军 <b>90.4</b></span>
+                      <span class="ch-med" title="中位数">中位 53.8</span>
+                      <span class="ch-gap" title="冠军领先中位数的差距">领先 <b>+36.6</b></span>
+                    </div>
+                  </div>
+                </div>
+              </section>
+              <section class="insight-card glass-card insight-wide">
+                <h3 class="insight-h">
+                  <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+                  快照解读（结论来自当期数据）
+                </h3>
+                <ul class="takeaway">
+                  <li><b>OpenAI 系霸榜。</b>Top 20 里占 <b>11</b> 席，Codex Max 系列拿下前 3。</li>
+                  <li><b>Anthropic Opus 4.5 是编程/数学最强。</b>编程冠军 69.9 / 数学冠军 94.5，两项都是 <code>claude-opus-4-5-thinking-64k-high</code>。</li>
+                  <li><b>Google Gemini 3 主打数据分析和语言。</b>数据 73.2、语言 81.2（Flash preview），两项都是 Gemini 系列冠军。</li>
+                  <li><b>DeepSeek 是唯一进 Top 20 的国产模型。</b>V3.2 thinking 排在 #16，追平 GPT-5 Mini。</li>
+                  <li><b>数据分析类最卷。</b>冠军 73.2 vs 中位 47.6 — 差 25.6 分，是所有类别中差距最大的。</li>
+                </ul>
+              </section>
+            </div>
+            <p class="bench-hint">Insights 由 Alike 从 LiveBench 原始 CSV 现场聚合，不做主观加权 —— 数字自己说话。</p>
+          </div>
+          <!-- ==================== VIEW C: CATEGORY PROFILE ==================== -->
+          <div class="bench-view" id="bview-category" hidden>
+            <div class="bench-toolbar cat-toolbar">
+              <span class="tb-lbl">深挖类别</span>
+              <button class="tb-pill cat-pill" type="button" role="tab" aria-selected="false" data-cat="reasoning">🧠 推理</button>
+              <button class="tb-pill cat-pill active" type="button" role="tab" aria-selected="true" data-cat="coding">💻 编程</button>
+              <button class="tb-pill cat-pill" type="button" role="tab" aria-selected="false" data-cat="math">📐 数学</button>
+              <button class="tb-pill cat-pill" type="button" role="tab" aria-selected="false" data-cat="data">📊 数据分析</button>
+              <button class="tb-pill cat-pill" type="button" role="tab" aria-selected="false" data-cat="language">📝 语言</button>
+              <button class="tb-pill cat-pill" type="button" role="tab" aria-selected="false" data-cat="if">🎯 指令 (IF)</button>
+            </div>
+
+            <!-- cat panel: reasoning -->
+            <div class="cat-panel" data-cat-panel="reasoning" hidden>
+              <section class="glass-card cat-hero">
+                <div class="ch-badge">🧠 推理 · 冠军</div>
+                <h3 class="ch-title">
+                  <span class="vd-dot" style="background:#1d9bf0"></span>Grok 4.1 Fast · reasoning
+                </h3>
+                <div class="ch-id">grok-4-1-fast-reasoning</div>
+                <div class="ch-big">
+                  <span class="ch-big-num">94.6</span>
+                  <span class="ch-big-lbl">类别均分 · 满分 100</span>
+                </div>
+                <div class="ch-sub">
+                  <div class="ch-sub-h">子任务分解</div>
+                  <div class="ch-sub-row">
+                    <span class="csr-lbl">斑马逻辑谜</span>
+                    <span class="csr-bar"><span class="csr-fill v-top" style="width:95.2%"></span></span>
+                    <span class="csr-val v-top">95.2</span>
+                  </div>
+                  <div class="ch-sub-row">
+                    <span class="csr-lbl">空间推理</span>
+                    <span class="csr-bar"><span class="csr-fill v-top" style="width:94.0%"></span></span>
+                    <span class="csr-val v-top">94.0</span>
+                  </div>
+                </div>
+              </section>
+              <section class="glass-card cat-top">
+                <div class="ct-h">🧠 推理 · Top 10</div>
+                <ul class="ct-list">
+                  <li class="ct-row">
+                    <span class="ct-rank">1</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#1d9bf0"></span>Grok 4.1 Fast · reasoning
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-top" style="width:94.6%"></span></span>
+                    <span class="ct-val v-top">94.6</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">2</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5.1 Codex Max
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-top" style="width:93.9%"></span></span>
+                    <span class="ct-val v-top">93.9</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">3</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5.1 Codex
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-top" style="width:93.5%"></span></span>
+                    <span class="ct-val v-top">93.5</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">4</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5.1 Codex Max · high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-top" style="width:93.0%"></span></span>
+                    <span class="ct-val v-top">93.0</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">5</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5 Pro
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-top" style="width:91.0%"></span></span>
+                    <span class="ct-val v-top">91.0</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">6</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5.1 Codex Max · xhigh
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-top" style="width:91.0%"></span></span>
+                    <span class="ct-val v-top">91.0</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">7</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5.2 · med
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-top" style="width:91.0%"></span></span>
+                    <span class="ct-val v-top">91.0</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">8</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#cc785c"></span>Claude Opus 4.5 · thinking-64k / med
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-top" style="width:90.9%"></span></span>
+                    <span class="ct-val v-top">90.9</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">9</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#1d9bf0"></span>grok-4-0709
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-top" style="width:90.5%"></span></span>
+                    <span class="ct-val v-top">90.5</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">10</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5.2 · high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-top" style="width:90.0%"></span></span>
+                    <span class="ct-val v-top">90.0</span>
+                  </li>
+                </ul>
+              </section>
+              <section class="glass-card cat-subs">
+                <div class="ct-h">🧠 推理 · 子任务全景</div>
+                <div class="ct-subs-h">
+                  <span>子任务</span><span>最高分</span><span>中位数</span><span>差距</span>
+                </div>
+                <div class="ct-subs-row">
+                  <span class="csb-lbl">
+                    <span class="csb-name">斑马逻辑谜</span>
+                    <span class="csb-code">zebra_puzzle</span>
+                  </span>
+                  <span class="csb-best">
+                    <b>95.2</b><span class="csb-model">Grok 4.1 Fast · reasoning</span>
+                  </span>
+                  <span class="csb-med">32.8</span>
+                  <span class="csb-gap">+62.5</span>
+                </div>
+                <div class="ct-subs-row">
+                  <span class="csb-lbl">
+                    <span class="csb-name">空间推理</span>
+                    <span class="csb-code">spatial</span>
+                  </span>
+                  <span class="csb-best">
+                    <b>100.0</b><span class="csb-model">GPT-5.1 Codex Max</span>
+                  </span>
+                  <span class="csb-med">88.0</span>
+                  <span class="csb-gap">+12.0</span>
+                </div>
+              </section>
+            </div>
+            <!-- cat panel: coding -->
+            <div class="cat-panel" data-cat-panel="coding">
+              <section class="glass-card cat-hero">
+                <div class="ch-badge">💻 编程 · 冠军</div>
+                <h3 class="ch-title">
+                  <span class="vd-dot" style="background:#cc785c"></span>Claude Opus 4.5 · thinking-64k / high
+                </h3>
+                <div class="ch-id">claude-opus-4-5-20251101-thinking-64k-high-effort</div>
+                <div class="ch-big">
+                  <span class="ch-big-num">69.9</span>
+                  <span class="ch-big-lbl">类别均分 · 满分 100</span>
+                </div>
+                <div class="ch-sub">
+                  <div class="ch-sub-h">子任务分解</div>
+                  <div class="ch-sub-row">
+                    <span class="csr-lbl">代码补全</span>
+                    <span class="csr-bar"><span class="csr-fill v-hi" style="width:80.4%"></span></span>
+                    <span class="csr-val v-hi">80.4</span>
+                  </div>
+                  <div class="ch-sub-row">
+                    <span class="csr-lbl">代码生成</span>
+                    <span class="csr-bar"><span class="csr-fill v-mid" style="width:78.9%"></span></span>
+                    <span class="csr-val v-mid">78.9</span>
+                  </div>
+                  <div class="ch-sub-row">
+                    <span class="csr-lbl">Python 修 bug</span>
+                    <span class="csr-bar"><span class="csr-fill v-hi" style="width:85.0%"></span></span>
+                    <span class="csr-val v-hi">85.0</span>
+                  </div>
+                  <div class="ch-sub-row">
+                    <span class="csr-lbl">JS 修 bug</span>
+                    <span class="csr-bar"><span class="csr-fill v-lo" style="width:50.0%"></span></span>
+                    <span class="csr-val v-lo">50.0</span>
+                  </div>
+                  <div class="ch-sub-row">
+                    <span class="csr-lbl">TS 修 bug</span>
+                    <span class="csr-bar"><span class="csr-fill v-lo" style="width:55.0%"></span></span>
+                    <span class="csr-val v-lo">55.0</span>
+                  </div>
+                </div>
+              </section>
+              <section class="glass-card cat-top">
+                <div class="ct-h">💻 编程 · Top 10</div>
+                <ul class="ct-list">
+                  <li class="ct-row">
+                    <span class="ct-rank">1</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#cc785c"></span>Claude Opus 4.5 · thinking-64k / high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-lo" style="width:69.9%"></span></span>
+                    <span class="ct-val v-lo">69.9</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">2</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#cc785c"></span>Claude Opus 4.5 · med
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-lo" style="width:69.4%"></span></span>
+                    <span class="ct-val v-lo">69.4</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">3</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#cc785c"></span>Claude Opus 4.5 · high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-lo" style="width:68.1%"></span></span>
+                    <span class="ct-val v-lo">68.1</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">4</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5.1 Codex Max
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-lo" style="width:66.6%"></span></span>
+                    <span class="ct-val v-lo">66.6</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">5</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#cc785c"></span>Claude Opus 4.5 · thinking-64k / med
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-lo" style="width:66.0%"></span></span>
+                    <span class="ct-val v-lo">66.0</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">6</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5.1 Codex Max · high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-lo" style="width:64.3%"></span></span>
+                    <span class="ct-val v-lo">64.3</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">7</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#cc785c"></span>Claude Sonnet 4.5 · thinking-64k
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-lo" style="width:64.1%"></span></span>
+                    <span class="ct-val v-lo">64.1</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">8</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5.1 Codex Max · xhigh
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-lo" style="width:64.0%"></span></span>
+                    <span class="ct-val v-lo">64.0</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">9</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#4285f4"></span>Gemini 3 Pro · preview / high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-lo" style="width:62.8%"></span></span>
+                    <span class="ct-val v-lo">62.8</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">10</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#cc785c"></span>Claude Opus 4.1 · base
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-lo" style="width:62.4%"></span></span>
+                    <span class="ct-val v-lo">62.4</span>
+                  </li>
+                </ul>
+              </section>
+              <section class="glass-card cat-subs">
+                <div class="ct-h">💻 编程 · 子任务全景</div>
+                <div class="ct-subs-h">
+                  <span>子任务</span><span>最高分</span><span>中位数</span><span>差距</span>
+                </div>
+                <div class="ct-subs-row">
+                  <span class="csb-lbl">
+                    <span class="csb-name">代码补全</span>
+                    <span class="csb-code">code_completion</span>
+                  </span>
+                  <span class="csb-best">
+                    <b>82.6</b><span class="csb-model">Claude Sonnet 4 · base</span>
+                  </span>
+                  <span class="csb-med">71.7</span>
+                  <span class="csb-gap">+10.9</span>
+                </div>
+                <div class="ct-subs-row">
+                  <span class="csb-lbl">
+                    <span class="csb-name">代码生成</span>
+                    <span class="csb-code">code_generation</span>
+                  </span>
+                  <span class="csb-best">
+                    <b>84.5</b><span class="csb-model">GPT-5.1 · low</span>
+                  </span>
+                  <span class="csb-med">74.6</span>
+                  <span class="csb-gap">+9.9</span>
+                </div>
+                <div class="ct-subs-row">
+                  <span class="csb-lbl">
+                    <span class="csb-name">Python 修 bug</span>
+                    <span class="csb-code">python</span>
+                  </span>
+                  <span class="csb-best">
+                    <b>85.0</b><span class="csb-model">Claude Opus 4.5 · thinking-64k / high</span>
+                  </span>
+                  <span class="csb-med">55.0</span>
+                  <span class="csb-gap">+30.0</span>
+                </div>
+                <div class="ct-subs-row">
+                  <span class="csb-lbl">
+                    <span class="csb-name">JS 修 bug</span>
+                    <span class="csb-code">javascript</span>
+                  </span>
+                  <span class="csb-best">
+                    <b>65.0</b><span class="csb-model">Claude Opus 4.5 · med</span>
+                  </span>
+                  <span class="csb-med">35.0</span>
+                  <span class="csb-gap">+30.0</span>
+                </div>
+                <div class="ct-subs-row">
+                  <span class="csb-lbl">
+                    <span class="csb-name">TS 修 bug</span>
+                    <span class="csb-code">typescript</span>
+                  </span>
+                  <span class="csb-best">
+                    <b>55.0</b><span class="csb-model">Claude Opus 4.5 · high</span>
+                  </span>
+                  <span class="csb-med">25.0</span>
+                  <span class="csb-gap">+30.0</span>
+                </div>
+              </section>
+            </div>
+            <!-- cat panel: math -->
+            <div class="cat-panel" data-cat-panel="math" hidden>
+              <section class="glass-card cat-hero">
+                <div class="ch-badge">📐 数学 · 冠军</div>
+                <h3 class="ch-title">
+                  <span class="vd-dot" style="background:#cc785c"></span>Claude Opus 4.5 · thinking-64k / high
+                </h3>
+                <div class="ch-id">claude-opus-4-5-20251101-thinking-64k-high-effort</div>
+                <div class="ch-big">
+                  <span class="ch-big-num">94.5</span>
+                  <span class="ch-big-lbl">类别均分 · 满分 100</span>
+                </div>
+                <div class="ch-sub">
+                  <div class="ch-sub-h">子任务分解</div>
+                  <div class="ch-sub-row">
+                    <span class="csr-lbl">AMPS 高中数学</span>
+                    <span class="csr-bar"><span class="csr-fill v-top" style="width:99.0%"></span></span>
+                    <span class="csr-val v-top">99.0</span>
+                  </div>
+                  <div class="ch-sub-row">
+                    <span class="csr-lbl">数学竞赛</span>
+                    <span class="csr-bar"><span class="csr-fill v-top" style="width:95.1%"></span></span>
+                    <span class="csr-val v-top">95.1</span>
+                  </div>
+                  <div class="ch-sub-row">
+                    <span class="csr-lbl">奥数题</span>
+                    <span class="csr-bar"><span class="csr-fill v-hi" style="width:89.5%"></span></span>
+                    <span class="csr-val v-hi">89.5</span>
+                  </div>
+                </div>
+              </section>
+              <section class="glass-card cat-top">
+                <div class="ct-h">📐 数学 · Top 10</div>
+                <ul class="ct-list">
+                  <li class="ct-row">
+                    <span class="ct-rank">1</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#cc785c"></span>Claude Opus 4.5 · thinking-64k / high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-top" style="width:94.5%"></span></span>
+                    <span class="ct-val v-top">94.5</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">2</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5 Pro
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-top" style="width:94.2%"></span></span>
+                    <span class="ct-val v-top">94.2</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">3</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#4285f4"></span>Gemini 3 Pro · preview / high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-top" style="width:94.1%"></span></span>
+                    <span class="ct-val v-top">94.1</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">4</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#4285f4"></span>Gemini 3 Flash · preview / high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-top" style="width:93.6%"></span></span>
+                    <span class="ct-val v-top">93.6</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">5</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5.2 · high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-top" style="width:93.6%"></span></span>
+                    <span class="ct-val v-top">93.6</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">6</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5.1 · high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-top" style="width:93.5%"></span></span>
+                    <span class="ct-val v-top">93.5</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">7</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5.2 · med
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-top" style="width:93.4%"></span></span>
+                    <span class="ct-val v-top">93.4</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">8</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#cc785c"></span>Claude Opus 4.5 · thinking-64k / med
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-top" style="width:93.0%"></span></span>
+                    <span class="ct-val v-top">93.0</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">9</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#4285f4"></span>Gemini 3 Pro · preview / low
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-top" style="width:93.0%"></span></span>
+                    <span class="ct-val v-top">93.0</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">10</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5.1 Codex Max
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-top" style="width:92.9%"></span></span>
+                    <span class="ct-val v-top">92.9</span>
+                  </li>
+                </ul>
+              </section>
+              <section class="glass-card cat-subs">
+                <div class="ct-h">📐 数学 · 子任务全景</div>
+                <div class="ct-subs-h">
+                  <span>子任务</span><span>最高分</span><span>中位数</span><span>差距</span>
+                </div>
+                <div class="ct-subs-row">
+                  <span class="csb-lbl">
+                    <span class="csb-name">AMPS 高中数学</span>
+                    <span class="csb-code">AMPS_Hard</span>
+                  </span>
+                  <span class="csb-best">
+                    <b>99.0</b><span class="csb-model">Claude Opus 4.5 · thinking-64k / high</span>
+                  </span>
+                  <span class="csb-med">94.0</span>
+                  <span class="csb-gap">+5.0</span>
+                </div>
+                <div class="ct-subs-row">
+                  <span class="csb-lbl">
+                    <span class="csb-name">数学竞赛</span>
+                    <span class="csb-code">math_comp</span>
+                  </span>
+                  <span class="csb-best">
+                    <b>97.1</b><span class="csb-model">DeepSeek V3.2 · speciale</span>
+                  </span>
+                  <span class="csb-med">89.2</span>
+                  <span class="csb-gap">+7.8</span>
+                </div>
+                <div class="ct-subs-row">
+                  <span class="csb-lbl">
+                    <span class="csb-name">奥数题</span>
+                    <span class="csb-code">olympiad</span>
+                  </span>
+                  <span class="csb-best">
+                    <b>90.2</b><span class="csb-model">Gemini 3 Pro · preview / high</span>
+                  </span>
+                  <span class="csb-med">81.8</span>
+                  <span class="csb-gap">+8.5</span>
+                </div>
+              </section>
+            </div>
+            <!-- cat panel: data -->
+            <div class="cat-panel" data-cat-panel="data" hidden>
+              <section class="glass-card cat-hero">
+                <div class="ch-badge">📊 数据分析 · 冠军</div>
+                <h3 class="ch-title">
+                  <span class="vd-dot" style="background:#4285f4"></span>Gemini 3 Pro · preview / high
+                </h3>
+                <div class="ch-id">gemini-3-pro-preview-11-2025-high</div>
+                <div class="ch-big">
+                  <span class="ch-big-num">73.2</span>
+                  <span class="ch-big-lbl">类别均分 · 满分 100</span>
+                </div>
+                <div class="ch-sub">
+                  <div class="ch-sub-h">子任务分解</div>
+                  <div class="ch-sub-row">
+                    <span class="csr-lbl">表格连接</span>
+                    <span class="csr-bar"><span class="csr-fill v-lo" style="width:51.8%"></span></span>
+                    <span class="csr-val v-lo">51.8</span>
+                  </div>
+                  <div class="ch-sub-row">
+                    <span class="csr-lbl">表格重排</span>
+                    <span class="csr-bar"><span class="csr-fill v-top" style="width:98.0%"></span></span>
+                    <span class="csr-val v-top">98.0</span>
+                  </div>
+                  <div class="ch-sub-row">
+                    <span class="csr-lbl">情节还原</span>
+                    <span class="csr-bar"><span class="csr-fill v-lo" style="width:69.9%"></span></span>
+                    <span class="csr-val v-lo">69.9</span>
+                  </div>
+                </div>
+              </section>
+              <section class="glass-card cat-top">
+                <div class="ct-h">📊 数据分析 · Top 10</div>
+                <ul class="ct-list">
+                  <li class="ct-row">
+                    <span class="ct-rank">1</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#4285f4"></span>Gemini 3 Pro · preview / high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-mid" style="width:73.2%"></span></span>
+                    <span class="ct-val v-mid">73.2</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">2</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#4285f4"></span>Gemini 3 Flash · preview / high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-mid" style="width:71.7%"></span></span>
+                    <span class="ct-val v-mid">71.7</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">3</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#cc785c"></span>Claude Opus 4.5 · thinking-64k / high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-mid" style="width:70.1%"></span></span>
+                    <span class="ct-val v-mid">70.1</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">4</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5 Pro
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-lo" style="width:69.6%"></span></span>
+                    <span class="ct-val v-lo">69.6</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">5</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#4285f4"></span>gemini-2.5-pro-06-05-highthinking
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-lo" style="width:68.7%"></span></span>
+                    <span class="ct-val v-lo">68.7</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">6</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#cc785c"></span>Claude Sonnet 4.5 · thinking-64k
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-lo" style="width:68.5%"></span></span>
+                    <span class="ct-val v-lo">68.5</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">7</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5.1 · high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-lo" style="width:68.2%"></span></span>
+                    <span class="ct-val v-lo">68.2</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">8</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#4285f4"></span>Gemini 3 Pro · preview / low
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-lo" style="width:68.0%"></span></span>
+                    <span class="ct-val v-lo">68.0</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">9</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5.2 · high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-lo" style="width:68.0%"></span></span>
+                    <span class="ct-val v-lo">68.0</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">10</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#cc785c"></span>Claude Opus 4.1 · thinking-32k
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-lo" style="width:67.6%"></span></span>
+                    <span class="ct-val v-lo">67.6</span>
+                  </li>
+                </ul>
+              </section>
+              <section class="glass-card cat-subs">
+                <div class="ct-h">📊 数据分析 · 子任务全景</div>
+                <div class="ct-subs-h">
+                  <span>子任务</span><span>最高分</span><span>中位数</span><span>差距</span>
+                </div>
+                <div class="ct-subs-row">
+                  <span class="csb-lbl">
+                    <span class="csb-name">表格连接</span>
+                    <span class="csb-code">tablejoin</span>
+                  </span>
+                  <span class="csb-best">
+                    <b>51.8</b><span class="csb-model">Gemini 3 Pro · preview / high</span>
+                  </span>
+                  <span class="csb-med">41.0</span>
+                  <span class="csb-gap">+10.8</span>
+                </div>
+                <div class="ct-subs-row">
+                  <span class="csb-lbl">
+                    <span class="csb-name">表格重排</span>
+                    <span class="csb-code">tablereformat</span>
+                  </span>
+                  <span class="csb-best">
+                    <b>100.0</b><span class="csb-model">DeepSeek V3.2 exp · thinking</span>
+                  </span>
+                  <span class="csb-med">98.0</span>
+                  <span class="csb-gap">+2.0</span>
+                </div>
+                <div class="ct-subs-row">
+                  <span class="csb-lbl">
+                    <span class="csb-name">情节还原</span>
+                    <span class="csb-code">plot_unscrambling</span>
+                  </span>
+                  <span class="csb-best">
+                    <b>69.9</b><span class="csb-model">Gemini 3 Pro · preview / high</span>
+                  </span>
+                  <span class="csb-med">47.6</span>
+                  <span class="csb-gap">+22.3</span>
+                </div>
+              </section>
+            </div>
+            <!-- cat panel: language -->
+            <div class="cat-panel" data-cat-panel="language" hidden>
+              <section class="glass-card cat-hero">
+                <div class="ch-badge">📝 语言 · 冠军</div>
+                <h3 class="ch-title">
+                  <span class="vd-dot" style="background:#4285f4"></span>Gemini 3 Flash · preview / high
+                </h3>
+                <div class="ch-id">gemini-3-flash-preview-high</div>
+                <div class="ch-big">
+                  <span class="ch-big-num">81.2</span>
+                  <span class="ch-big-lbl">类别均分 · 满分 100</span>
+                </div>
+                <div class="ch-sub">
+                  <div class="ch-sub-h">子任务分解</div>
+                  <div class="ch-sub-row">
+                    <span class="csr-lbl">故事生成</span>
+                    <span class="csr-bar"><span class="csr-fill v-mid" style="width:71.5%"></span></span>
+                    <span class="csr-val v-mid">71.5</span>
+                  </div>
+                  <div class="ch-sub-row">
+                    <span class="csr-lbl">摘要</span>
+                    <span class="csr-bar"><span class="csr-fill v-hi" style="width:84.9%"></span></span>
+                    <span class="csr-val v-hi">84.9</span>
+                  </div>
+                  <div class="ch-sub-row">
+                    <span class="csr-lbl">同义改写</span>
+                    <span class="csr-bar"><span class="csr-fill v-mid" style="width:73.0%"></span></span>
+                    <span class="csr-val v-mid">73.0</span>
+                  </div>
+                  <div class="ch-sub-row">
+                    <span class="csr-lbl">错字纠正</span>
+                    <span class="csr-bar"><span class="csr-fill v-hi" style="width:88.0%"></span></span>
+                    <span class="csr-val v-hi">88.0</span>
+                  </div>
+                  <div class="ch-sub-row">
+                    <span class="csr-lbl">语言简化</span>
+                    <span class="csr-bar"><span class="csr-fill v-mid" style="width:70.1%"></span></span>
+                    <span class="csr-val v-mid">70.1</span>
+                  </div>
+                  <div class="ch-sub-row">
+                    <span class="csr-lbl">NYT Connections</span>
+                    <span class="csr-bar"><span class="csr-fill v-top" style="width:100.0%"></span></span>
+                    <span class="csr-val v-top">100.0</span>
+                  </div>
+                </div>
+              </section>
+              <section class="glass-card cat-top">
+                <div class="ct-h">📝 语言 · Top 10</div>
+                <ul class="ct-list">
+                  <li class="ct-row">
+                    <span class="ct-rank">1</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#4285f4"></span>Gemini 3 Flash · preview / high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-hi" style="width:81.2%"></span></span>
+                    <span class="ct-val v-hi">81.2</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">2</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5.1 Codex Max · xhigh
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-mid" style="width:77.6%"></span></span>
+                    <span class="ct-val v-mid">77.6</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">3</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5.1 Codex Max · high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-mid" style="width:75.6%"></span></span>
+                    <span class="ct-val v-mid">75.6</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">4</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#4285f4"></span>Gemini 3 Pro · preview / high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-mid" style="width:74.6%"></span></span>
+                    <span class="ct-val v-mid">74.6</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">5</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5 Mini · high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-mid" style="width:74.3%"></span></span>
+                    <span class="ct-val v-mid">74.3</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">6</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5.1 Codex Max
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-mid" style="width:72.8%"></span></span>
+                    <span class="ct-val v-mid">72.8</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">7</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5 Pro
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-mid" style="width:72.3%"></span></span>
+                    <span class="ct-val v-mid">72.3</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">8</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5.1 · high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-mid" style="width:72.2%"></span></span>
+                    <span class="ct-val v-mid">72.2</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">9</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#cc785c"></span>Claude Opus 4.5 · thinking-64k / high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-mid" style="width:71.3%"></span></span>
+                    <span class="ct-val v-mid">71.3</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">10</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5.2 · high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-mid" style="width:71.3%"></span></span>
+                    <span class="ct-val v-mid">71.3</span>
+                  </li>
+                </ul>
+              </section>
+              <section class="glass-card cat-subs">
+                <div class="ct-h">📝 语言 · 子任务全景</div>
+                <div class="ct-subs-h">
+                  <span>子任务</span><span>最高分</span><span>中位数</span><span>差距</span>
+                </div>
+                <div class="ct-subs-row">
+                  <span class="csb-lbl">
+                    <span class="csb-name">故事生成</span>
+                    <span class="csb-code">story_generation</span>
+                  </span>
+                  <span class="csb-best">
+                    <b>76.5</b><span class="csb-model">GPT-5.1 Codex Max · xhigh</span>
+                  </span>
+                  <span class="csb-med">39.2</span>
+                  <span class="csb-gap">+37.2</span>
+                </div>
+                <div class="ct-subs-row">
+                  <span class="csb-lbl">
+                    <span class="csb-name">摘要</span>
+                    <span class="csb-code">summarize</span>
+                  </span>
+                  <span class="csb-best">
+                    <b>84.9</b><span class="csb-model">Gemini 3 Flash · preview / high</span>
+                  </span>
+                  <span class="csb-med">41.3</span>
+                  <span class="csb-gap">+43.6</span>
+                </div>
+                <div class="ct-subs-row">
+                  <span class="csb-lbl">
+                    <span class="csb-name">同义改写</span>
+                    <span class="csb-code">paraphrase</span>
+                  </span>
+                  <span class="csb-best">
+                    <b>78.0</b><span class="csb-model">GPT-5.1 Codex Max · high</span>
+                  </span>
+                  <span class="csb-med">33.2</span>
+                  <span class="csb-gap">+44.8</span>
+                </div>
+                <div class="ct-subs-row">
+                  <span class="csb-lbl">
+                    <span class="csb-name">错字纠正</span>
+                    <span class="csb-code">typos</span>
+                  </span>
+                  <span class="csb-best">
+                    <b>90.0</b><span class="csb-model">Claude Sonnet 4.5</span>
+                  </span>
+                  <span class="csb-med">74.0</span>
+                  <span class="csb-gap">+16.0</span>
+                </div>
+                <div class="ct-subs-row">
+                  <span class="csb-lbl">
+                    <span class="csb-name">语言简化</span>
+                    <span class="csb-code">simplify</span>
+                  </span>
+                  <span class="csb-best">
+                    <b>71.8</b><span class="csb-model">GPT-5.1 Codex Max · xhigh</span>
+                  </span>
+                  <span class="csb-med">38.1</span>
+                  <span class="csb-gap">+33.6</span>
+                </div>
+                <div class="ct-subs-row">
+                  <span class="csb-lbl">
+                    <span class="csb-name">NYT Connections</span>
+                    <span class="csb-code">connections</span>
+                  </span>
+                  <span class="csb-best">
+                    <b>100.0</b><span class="csb-model">Gemini 3 Flash · preview / high</span>
+                  </span>
+                  <span class="csb-med">87.5</span>
+                  <span class="csb-gap">+12.5</span>
+                </div>
+              </section>
+            </div>
+            <!-- cat panel: if -->
+            <div class="cat-panel" data-cat-panel="if" hidden>
+              <section class="glass-card cat-hero">
+                <div class="ch-badge">🎯 指令 (IF) · 冠军</div>
+                <h3 class="ch-title">
+                  <span class="vd-dot" style="background:#10a37f"></span>GPT-5.1 Codex Max · xhigh
+                </h3>
+                <div class="ch-id">gpt-5.1-codex-max-xhigh</div>
+                <div class="ch-big">
+                  <span class="ch-big-num">90.4</span>
+                  <span class="ch-big-lbl">类别均分 · 满分 100</span>
+                </div>
+                <div class="ch-sub">
+                  <div class="ch-sub-h">子任务分解</div>
+                  <div class="ch-sub-row">
+                    <span class="csr-lbl">心智理论</span>
+                    <span class="csr-bar"><span class="csr-fill v-top" style="width:90.4%"></span></span>
+                    <span class="csr-val v-top">90.4</span>
+                  </div>
+                </div>
+              </section>
+              <section class="glass-card cat-top">
+                <div class="ct-h">🎯 指令 (IF) · Top 10</div>
+                <ul class="ct-list">
+                  <li class="ct-row">
+                    <span class="ct-rank">1</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5.1 Codex Max · xhigh
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-top" style="width:90.4%"></span></span>
+                    <span class="ct-val v-top">90.4</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">2</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5.1 Codex Max
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-hi" style="width:86.5%"></span></span>
+                    <span class="ct-val v-hi">86.5</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">3</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5.1 Codex Max · high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-hi" style="width:84.6%"></span></span>
+                    <span class="ct-val v-hi">84.6</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">4</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#4285f4"></span>Gemini 3 Flash · preview / high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-hi" style="width:82.7%"></span></span>
+                    <span class="ct-val v-hi">82.7</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">5</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5.2 · med
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-hi" style="width:82.7%"></span></span>
+                    <span class="ct-val v-hi">82.7</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">6</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5 Pro
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-hi" style="width:80.8%"></span></span>
+                    <span class="ct-val v-hi">80.8</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">7</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#cc785c"></span>Claude Opus 4.5 · thinking-64k / high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-mid" style="width:78.8%"></span></span>
+                    <span class="ct-val v-mid">78.8</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">8</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#cc785c"></span>Claude Sonnet 4.5 · thinking-64k
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-mid" style="width:78.8%"></span></span>
+                    <span class="ct-val v-mid">78.8</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">9</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#4a6cf7"></span>DeepSeek V3.2 · speciale
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-mid" style="width:78.8%"></span></span>
+                    <span class="ct-val v-mid">78.8</span>
+                  </li>
+                  <li class="ct-row">
+                    <span class="ct-rank">10</span>
+                    <span class="ct-model">
+                      <span class="vd-dot" style="background:#10a37f"></span>GPT-5.2 · high
+                    </span>
+                    <span class="ct-bar-wrap"><span class="ct-bar v-mid" style="width:78.8%"></span></span>
+                    <span class="ct-val v-mid">78.8</span>
+                  </li>
+                </ul>
+              </section>
+              <section class="glass-card cat-subs">
+                <div class="ct-h">🎯 指令 (IF) · 子任务全景</div>
+                <div class="ct-subs-h">
+                  <span>子任务</span><span>最高分</span><span>中位数</span><span>差距</span>
+                </div>
+                <div class="ct-subs-row">
+                  <span class="csb-lbl">
+                    <span class="csb-name">心智理论</span>
+                    <span class="csb-code">theory_of_mind</span>
+                  </span>
+                  <span class="csb-best">
+                    <b>90.4</b><span class="csb-model">GPT-5.1 Codex Max · xhigh</span>
+                  </span>
+                  <span class="csb-med">53.8</span>
+                  <span class="csb-gap">+36.5</span>
+                </div>
+              </section>
+            </div>
+          </div>
+
+        </div>
+
         <!-- 底部克制感说明 -->
         <div class="quiet-strip">
-          这里是 <b>只读的世界之窗</b>——不做评论、不推送、不做红点。GitHub 数据每 60 分钟从 Trending 页抓取一次，AI 圈从 HN Algolia API 每 30 分钟拉一次。想聊感受？去 <a href="03-diary.html" style="color:var(--ai-2);font-weight:600">日记广场</a> 或 <a href="01-home.html" style="color:var(--ai-2);font-weight:600">频道</a> 吐槽。
+          这里是 <b>只读的世界之窗</b>——不做评论、不推送、不做红点。GitHub 每 60 分钟从 Trending 抓一次，AI 圈从 HN Algolia 每 30 分钟拉一次，模型跑分每 6 小时探测一次 <b>LiveBench</b> 新快照。想聊感受？去 <a href="03-diary.html" style="color:var(--ai-2);font-weight:600">日记广场</a> 或 <a href="01-home.html" style="color:var(--ai-2);font-weight:600">频道</a> 吐槽。
           <span class="qt">克制，是这个板块的产品性格。</span>
         </div>
 
@@ -1059,8 +2944,9 @@
 
   // 每个专题的 meta（切换 Tab 时同步顶部更新时间条 & 数据源）
   var TOPICS = {
-    github: { label:'GitHub Trending', time:'09:15', rel:'3 分钟前', stale:false },
-    ai:     { label:'Hacker News Algolia', time:'09:08', rel:'10 分钟前', stale:false }
+    github: { label:'GitHub Trending',      time:'09:15', rel:'3 分钟前',   stale:false },
+    ai:     { label:'Hacker News Algolia',  time:'09:08', rel:'10 分钟前',  stale:false },
+    bench:  { label:'LiveBench · 2025-11-25', time:'09:00', rel:'快照 · 2 个月前', stale:false }
   };
 
   function switchTab(tab){
@@ -1077,6 +2963,7 @@
     // Feed
     document.getElementById('feed-github').hidden = (tab !== 'github');
     document.getElementById('feed-ai').hidden = (tab !== 'ai');
+    document.getElementById('feed-bench').hidden = (tab !== 'bench');
     // 顶部更新时间条同步
     var meta = TOPICS[tab];
     document.getElementById('updTime').textContent = meta.time;
@@ -1123,6 +3010,113 @@
     b.addEventListener('click', open);
     b.addEventListener('keydown', function(e){
       if (e.key === 'Enter' || e.key === ' ') open(e);
+    });
+  });
+
+  /* ==================== 模型跑分 Tab 3 交互 ==================== */
+
+  // 视图段控（Leaderboard / Insights / Category Profile）
+  document.querySelectorAll('.bv-tab').forEach(function(t){
+    t.addEventListener('click', function(){
+      var v = t.dataset.view;
+      document.querySelectorAll('.bv-tab').forEach(function(x){
+        var on = x.dataset.view === v;
+        x.classList.toggle('active', on);
+        x.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      document.getElementById('bview-board').hidden     = (v !== 'board');
+      document.getElementById('bview-insights').hidden  = (v !== 'insights');
+      document.getElementById('bview-category').hidden  = (v !== 'category');
+    });
+  });
+
+  // Leaderboard —— 排序 pill / 厂商 pill / 搜索
+  var benchState = { sort:'global', vendor:'all', kw:'' };
+
+  function applyBenchFilter(){
+    var rows = Array.prototype.slice.call(document.querySelectorAll('#bview-board .bt-row'));
+    // 1. 过滤
+    rows.forEach(function(r){
+      var okVendor = (benchState.vendor==='all' || r.dataset.vendor===benchState.vendor);
+      var okKw = !benchState.kw || r.dataset.model.toLowerCase().indexOf(benchState.kw) >= 0;
+      r.hidden = !(okVendor && okKw);
+    });
+    // 2. 排序：读取每行按 sort 键位的分数（读第几个 .c-num 由 CATS 顺序决定）
+    var keyIdx = { global:0, reasoning:1, coding:2, math:3, data:4, language:5, 'if':6 };
+    var idx = keyIdx[benchState.sort];
+    var container = document.querySelector('#bview-board .bench-table');
+    var head = container.querySelector('.bt-head');
+    rows.sort(function(a,b){
+      var an = parseFloat(a.querySelectorAll('.c-num')[idx].textContent) || 0;
+      var bn = parseFloat(b.querySelectorAll('.c-num')[idx].textContent) || 0;
+      return bn - an;
+    });
+    // 重排 + 重新编号可见行
+    var rank = 0;
+    rows.forEach(function(r){
+      container.appendChild(r);
+      // rank 徽色重置
+      r.classList.remove('rank-1','rank-2','rank-3');
+      if (!r.hidden){
+        rank++;
+        r.querySelector('.c-rank').textContent = rank;
+        if (rank===1) r.classList.add('rank-1');
+        else if (rank===2) r.classList.add('rank-2');
+        else if (rank===3) r.classList.add('rank-3');
+      }
+    });
+    // head 放最前
+    container.insertBefore(head, container.firstChild);
+    // 计数
+    var cnt = rank;
+    var cntNode = document.querySelector('.bv-tab[data-view="board"] .bv-cnt');
+    if (cntNode) cntNode.textContent = cnt;
+  }
+
+  document.querySelectorAll('.tb-pill[data-sort]').forEach(function(p){
+    p.addEventListener('click', function(){
+      document.querySelectorAll('.tb-pill[data-sort]').forEach(function(x){
+        var on = x.dataset.sort === p.dataset.sort;
+        x.classList.toggle('active', on);
+        x.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      benchState.sort = p.dataset.sort;
+      applyBenchFilter();
+    });
+  });
+
+  document.querySelectorAll('.tb-pill[data-vendor]').forEach(function(p){
+    p.addEventListener('click', function(){
+      document.querySelectorAll('.tb-pill[data-vendor]').forEach(function(x){
+        var on = x.dataset.vendor === p.dataset.vendor;
+        x.classList.toggle('active', on);
+        x.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      benchState.vendor = p.dataset.vendor;
+      applyBenchFilter();
+    });
+  });
+
+  var kwInput = document.querySelector('.tb-search input');
+  if (kwInput){
+    kwInput.addEventListener('input', function(){
+      benchState.kw = (kwInput.value || '').trim().toLowerCase();
+      applyBenchFilter();
+    });
+  }
+
+  // Category Profile —— 类别 pill 切换
+  document.querySelectorAll('.cat-pill').forEach(function(p){
+    p.addEventListener('click', function(){
+      var cat = p.dataset.cat;
+      document.querySelectorAll('.cat-pill').forEach(function(x){
+        var on = x.dataset.cat === cat;
+        x.classList.toggle('active', on);
+        x.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      document.querySelectorAll('.cat-panel').forEach(function(pn){
+        pn.hidden = (pn.dataset.catPanel !== cat);
+      });
     });
   });
 </script>
