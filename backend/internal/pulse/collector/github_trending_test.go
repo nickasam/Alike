@@ -81,8 +81,9 @@ func TestGitHubTrendingRegistered(t *testing.T) {
 // HTML 抓取/解析失败时必须返回错误，不能 fallback 到 api.github.com/search/repositories，
 // 否则 score 会退化成总 star 数，页面误以为是"今日新增 star"。
 func TestGitHubTrendingDoesNotFallbackToSearchAPI(t *testing.T) {
-	old := httpGETFunc
-	defer func() { httpGETFunc = old }()
+	oldHTTP := httpGETFunc
+	oldDelay := githubTrendingRetryDelay
+	defer func() { httpGETFunc = oldHTTP; githubTrendingRetryDelay = oldDelay }()
 
 	calledAPI := false
 	httpGETFunc = func(ctx context.Context, url string, timeout time.Duration) ([]byte, error) {
@@ -96,6 +97,7 @@ func TestGitHubTrendingDoesNotFallbackToSearchAPI(t *testing.T) {
 		}
 		return nil, nil
 	}
+	githubTrendingRetryDelay = func(attempt int) time.Duration { return 0 }
 
 	_, err := (&GitHubTrending{}).Fetch(context.Background(), json.RawMessage(`{"since":"daily","limit":25}`))
 	if err == nil {
@@ -103,5 +105,42 @@ func TestGitHubTrendingDoesNotFallbackToSearchAPI(t *testing.T) {
 	}
 	if calledAPI {
 		t.Fatal("Fetch called api.github.com fallback; only github.com/trending is allowed")
+	}
+}
+
+func TestGitHubTrendingRetriesAtLeast20Times(t *testing.T) {
+	oldHTTP := httpGETFunc
+	oldDelay := githubTrendingRetryDelay
+	defer func() { httpGETFunc = oldHTTP; githubTrendingRetryDelay = oldDelay }()
+
+	attempts := 0
+	httpGETFunc = func(ctx context.Context, url string, timeout time.Duration) ([]byte, error) {
+		attempts++
+		if attempts < 20 {
+			return nil, context.DeadlineExceeded
+		}
+		return []byte(`<html><body>
+<article class="Box-row">
+  <h2><a href="/owner/repo">owner / repo</a></h2>
+  <p class="color-fg-muted">desc</p>
+  <span itemprop="programmingLanguage">Go</span>
+  <span class="repo-language-color" style="background-color: #00ADD8"></span>
+  <a href="/owner/repo/stargazers">1,234</a>
+  <a href="/owner/repo/forks">56</a>
+  <span class="d-inline-block float-sm-right">42 stars today</span>
+</article>
+</body></html>`), nil
+	}
+	githubTrendingRetryDelay = func(attempt int) time.Duration { return 0 }
+
+	items, err := (&GitHubTrending{}).Fetch(context.Background(), json.RawMessage(`{"since":"daily","limit":25}`))
+	if err != nil {
+		t.Fatalf("Fetch returned error on 20th successful attempt: %v", err)
+	}
+	if attempts != 20 {
+		t.Fatalf("attempts = %d, want 20", attempts)
+	}
+	if len(items) != 1 || items[0].SourceID != "owner/repo" || items[0].Score != 42 {
+		t.Fatalf("unexpected items: %+v", items)
 	}
 }

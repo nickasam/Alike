@@ -40,6 +40,19 @@ type githubExtra struct {
 
 const trendingURL = "https://github.com/trending"
 
+const githubTrendingMaxAttempts = 20
+
+var githubTrendingRetryDelay = func(attempt int) time.Duration {
+	// 前 3 次快一点，后面保持 2s，最多约 38s。
+	if attempt <= 0 {
+		return 500 * time.Millisecond
+	}
+	if attempt == 1 {
+		return time.Second
+	}
+	return 2 * time.Second
+}
+
 // 伪装成常规浏览器：GitHub 会挡明显的爬虫 UA。
 const chromeUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
 	"(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -70,22 +83,24 @@ func (g *GitHubTrending) Fetch(ctx context.Context, rawCfg json.RawMessage) ([]I
 
 // fetchTrendingHTML 抓 https://github.com/trending 页面。
 func fetchTrendingHTML(ctx context.Context, cfg ghTrendingConfig) ([]Item, error) {
-	// 3 次重试 + 指数退避（500ms/1s/2s）
+	// 至少 20 次重试：GitHub Trending 页面偶发 5xx/超时/结构短暂异常，
+	// 不允许 fallback API，只能尽量重试官方 HTML。
 	var (
 		body []byte
 		err  error
 	)
-	backoff := 500 * time.Millisecond
-	for attempt := 0; attempt < 3; attempt++ {
+	for attempt := 0; attempt < githubTrendingMaxAttempts; attempt++ {
 		body, err = httpGETFunc(ctx, trendingURL+"?since="+cfg.Since, 10*time.Second)
 		if err == nil {
+			break
+		}
+		if attempt == githubTrendingMaxAttempts-1 {
 			break
 		}
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-time.After(backoff):
-			backoff *= 2
+		case <-time.After(githubTrendingRetryDelay(attempt)):
 		}
 	}
 	if err != nil {
