@@ -1,6 +1,12 @@
 package collector
 
-import "testing"
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+)
 
 func TestParseIntLoose(t *testing.T) {
 	cases := []struct {
@@ -68,5 +74,34 @@ func TestGitHubTrendingRegistered(t *testing.T) {
 	}
 	if c.Kind() != "github_trending" {
 		t.Fatalf("Kind() = %q", c.Kind())
+	}
+}
+
+// 只允许 https://github.com/trending?since=daily 作为数据源。
+// HTML 抓取/解析失败时必须返回错误，不能 fallback 到 api.github.com/search/repositories，
+// 否则 score 会退化成总 star 数，页面误以为是"今日新增 star"。
+func TestGitHubTrendingDoesNotFallbackToSearchAPI(t *testing.T) {
+	old := httpGETFunc
+	defer func() { httpGETFunc = old }()
+
+	calledAPI := false
+	httpGETFunc = func(ctx context.Context, url string, timeout time.Duration) ([]byte, error) {
+		if strings.Contains(url, "api.github.com") {
+			calledAPI = true
+			return []byte(`{"items":[{"full_name":"xai-org/grok-build","html_url":"https://github.com/xai-org/grok-build","description":"fallback","stargazers_count":24350,"forks_count":4626,"owner":{"login":"xai-org"}}]}`), nil
+		}
+		if strings.Contains(url, "github.com/trending") {
+			// 有效页面但结构无 article.Box-row，模拟 GitHub HTML 结构变化。
+			return []byte(`<html><body><main>No rows today</main></body></html>`), nil
+		}
+		return nil, nil
+	}
+
+	_, err := (&GitHubTrending{}).Fetch(context.Background(), json.RawMessage(`{"since":"daily","limit":25}`))
+	if err == nil {
+		t.Fatal("Fetch succeeded via fallback API; want error when trending HTML has no rows")
+	}
+	if calledAPI {
+		t.Fatal("Fetch called api.github.com fallback; only github.com/trending is allowed")
 	}
 }
