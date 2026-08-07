@@ -133,6 +133,7 @@ func (s *Scheduler) fetchOnce(ctx context.Context, t *pulse.Topic, c collector.C
 	}
 
 	upserted := 0
+	idsBySource := make(map[string][]string)
 	for _, it := range items {
 		row := &pulse.Item{
 			TopicID:     t.ID,
@@ -150,13 +151,24 @@ func (s *Scheduler) fetchOnce(ctx context.Context, t *pulse.Topic, c collector.C
 			log.Printf("pulse.scheduler: topic=%q upsert %q failed: %v", t.Slug, it.SourceID, err)
 			continue
 		}
+		idsBySource[it.Source] = append(idsBySource[it.Source], it.SourceID)
 		upserted++
+	}
+
+	pruned := int64(0)
+	for source, ids := range idsBySource {
+		deleted, err := s.repo.PruneItemsNotInSnapshot(ctx, t.ID, source, ids)
+		if err != nil {
+			log.Printf("pulse.scheduler: topic=%q source=%q prune stale items failed: %v", t.Slug, source, err)
+			continue
+		}
+		pruned += deleted
 	}
 	if err := s.repo.MarkTopicFetched(ctx, t.ID); err != nil {
 		log.Printf("pulse.scheduler: topic=%q mark fetched failed: %v", t.Slug, err)
 	}
-	log.Printf("pulse.scheduler: topic=%q fetched=%d upserted=%d took=%s",
-		t.Slug, len(items), upserted, time.Since(start).Round(time.Millisecond))
+	log.Printf("pulse.scheduler: topic=%q fetched=%d upserted=%d pruned=%d took=%s",
+		t.Slug, len(items), upserted, pruned, time.Since(start).Round(time.Millisecond))
 }
 
 // cleanupWindow 是 pulse_items 的保留窗口。7 天前的数据由 runCleanup 定期物理删除。
