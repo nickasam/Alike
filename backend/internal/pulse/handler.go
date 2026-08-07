@@ -52,7 +52,12 @@ func (h *Handler) GetItems(c *gin.Context) {
 		return
 	}
 
-	items, err := h.repo.ListItemsByTopic(ctx, topic.ID, 0)
+	// model-bench 需要全量榜单（跟 livebench.ai 官网一致）；其他专题走默认 Top N。
+	itemLimit := 0 // 0 → repo 走默认 25
+	if topic.Slug == "model-bench" {
+		itemLimit = -1 // -1 → repo 全量返回
+	}
+	items, err := h.repo.ListItemsByTopic(ctx, topic.ID, itemLimit)
 	if err != nil {
 		response.Fail(c, response.CodeInternalError)
 		return

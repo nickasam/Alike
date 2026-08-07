@@ -49,7 +49,7 @@ CREATE INDEX IF NOT EXISTS idx_pulse_items_topic_captured
 
 -- 种子专题（M0）：GitHub 每日 Star 榜 + AI 圈大事
 INSERT INTO pulse_topics (slug, name, emoji, description, collector_kind, collector_config, sort_order, refresh_interval_min) VALUES
-  ('github-trending', 'GitHub 每日 Star 榜', '🌟', '今天全世界程序员都在给谁星星', 'github_trending',
+  ('github-trending', 'GitHub 每日热榜', '🌟', '今天 GitHub 上正在变热的项目', 'github_trending',
    '{"since":"daily","limit":25}'::jsonb, 1, 60),
   ('ai-news',         'AI 圈大事',         '🤖', 'HN 上关于 AI 的最新高赞讨论',    'hackernews_ai',
    '{"keywords":["openai","anthropic","claude","gpt","llm","gemini","mistral","deepseek"],"min_points":50,"window_hours":72,"limit":20}'::jsonb,

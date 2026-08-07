@@ -40,12 +40,27 @@ type githubExtra struct {
 
 const trendingURL = "https://github.com/trending"
 
+const githubTrendingMaxAttempts = 20
+
+var githubTrendingRetryDelay = func(attempt int) time.Duration {
+	// 前 3 次快一点，后面保持 2s，最多约 38s。
+	if attempt <= 0 {
+		return 500 * time.Millisecond
+	}
+	if attempt == 1 {
+		return time.Second
+	}
+	return 2 * time.Second
+}
+
 // 伪装成常规浏览器：GitHub 会挡明显的爬虫 UA。
 const chromeUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
 	"(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
 // Fetch 拉取一次 GitHub Trending。
-// 策略：先试 trending 页 HTML；失败（网络墙 / 结构变更）则降级 api.github.com/search。
+// 数据源仅允许 https://github.com/trending?since=daily HTML。
+// GitHub 官方没有 Trending API；Search API 拿不到 "stars today"，不能作为 fallback，
+// 否则会把总 star 数误当成今日新增。
 // 失败时返回 error；scheduler 收到 error 不会覆写数据库。
 func (g *GitHubTrending) Fetch(ctx context.Context, rawCfg json.RawMessage) ([]Item, error) {
 	cfg := ghTrendingConfig{Since: "daily", Limit: 25}
@@ -56,40 +71,36 @@ func (g *GitHubTrending) Fetch(ctx context.Context, rawCfg json.RawMessage) ([]I
 		cfg.Limit = 25
 	}
 
-	// 主策略：Trending HTML（最精准）
-	items, errHTML := fetchTrendingHTML(ctx, cfg)
-	if errHTML == nil && len(items) > 0 {
-		return items, nil
+	items, err := fetchTrendingHTML(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("github trending: html=%w", err)
 	}
-
-	// 降级：api.github.com/search（国内可达）
-	items, errAPI := fetchTrendingViaAPI(ctx, cfg)
-	if errAPI == nil && len(items) > 0 {
-		return items, nil
+	if len(items) == 0 {
+		return nil, fmt.Errorf("github trending: html returned 0 items")
 	}
-
-	// 两条路都失败
-	return nil, fmt.Errorf("github trending: html=%v api=%v", errHTML, errAPI)
+	return items, nil
 }
 
 // fetchTrendingHTML 抓 https://github.com/trending 页面。
 func fetchTrendingHTML(ctx context.Context, cfg ghTrendingConfig) ([]Item, error) {
-	// 3 次重试 + 指数退避（500ms/1s/2s）
+	// 至少 20 次重试：GitHub Trending 页面偶发 5xx/超时/结构短暂异常，
+	// 不允许 fallback API，只能尽量重试官方 HTML。
 	var (
 		body []byte
 		err  error
 	)
-	backoff := 500 * time.Millisecond
-	for attempt := 0; attempt < 3; attempt++ {
-		body, err = httpGET(ctx, trendingURL+"?since="+cfg.Since, 10*time.Second)
+	for attempt := 0; attempt < githubTrendingMaxAttempts; attempt++ {
+		body, err = httpGETFunc(ctx, trendingURL+"?since="+cfg.Since, 10*time.Second)
 		if err == nil {
+			break
+		}
+		if attempt == githubTrendingMaxAttempts-1 {
 			break
 		}
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-time.After(backoff):
-			backoff *= 2
+		case <-time.After(githubTrendingRetryDelay(attempt)):
 		}
 	}
 	if err != nil {
@@ -119,81 +130,8 @@ func fetchTrendingHTML(ctx context.Context, cfg ghTrendingConfig) ([]Item, error
 	return items, nil
 }
 
-// searchRepo 是 api.github.com/search/repositories 响应里 items[i] 的字段子集。
-type searchRepo struct {
-	FullName        string `json:"full_name"`
-	HTMLURL         string `json:"html_url"`
-	Description     string `json:"description"`
-	Language        string `json:"language"`
-	StargazersCount int    `json:"stargazers_count"`
-	ForksCount      int    `json:"forks_count"`
-	Owner           struct {
-		Login string `json:"login"`
-	} `json:"owner"`
-}
-type searchResp struct {
-	Items []searchRepo `json:"items"`
-}
-
-// fetchTrendingViaAPI 从 api.github.com/search/repositories 拉取"最近创建 + star 高"仓库。
-// 不完全等价 Trending（Trending 用非公开算法计算日增 star），但国内可稳定访问且能给出有意义的 top 列表。
-// 用作 HTML 抓取失败的降级方案。
-func fetchTrendingViaAPI(ctx context.Context, cfg ghTrendingConfig) ([]Item, error) {
-	// 近 30 天创建 + 按 star 排序：能覆盖大多数"当红"的新仓库
-	// 若拉不到足够条目再退到 pushed:>近 7 天的老仓库
-	primary := "created:>" + timeAgo(30*24*time.Hour) + " sort:stars"
-	url := "https://api.github.com/search/repositories?q=" +
-		strings.ReplaceAll(primary, " ", "+") +
-		"&order=desc&per_page=" + strconv.Itoa(cfg.Limit)
-
-	body, err := httpGET(ctx, url, 10*time.Second)
-	if err != nil {
-		return nil, err
-	}
-	var resp searchResp
-	if err := json.Unmarshal(body, &resp); err != nil {
-		return nil, fmt.Errorf("parse api json: %w", err)
-	}
-	if len(resp.Items) == 0 {
-		return nil, fmt.Errorf("api returned 0 items")
-	}
-
-	items := make([]Item, 0, len(resp.Items))
-	for _, r := range resp.Items {
-		parts := strings.SplitN(r.FullName, "/", 2)
-		if len(parts) != 2 {
-			continue
-		}
-		extra := githubExtra{
-			Lang:       r.Language,
-			LangColor:  languageColor(r.Language),
-			TotalStars: r.StargazersCount,
-			Forks:      r.ForksCount,
-		}
-		extraJSON, _ := json.Marshal(extra)
-		items = append(items, Item{
-			Source:   "github",
-			SourceID: r.FullName,
-			Title:    r.FullName,
-			Summary:  r.Description,
-			URL:      r.HTMLURL,
-			Author:   r.Owner.Login,
-			// Search API 拿不到"今日 +N stars"精确值，
-			// 退而用总 star 数作为主分（同 Trending 排序方向：数字越大越靠前）
-			Score: r.StargazersCount,
-			Extra: extraJSON,
-		})
-	}
-	return items, nil
-}
-
-// timeAgo 生成 YYYY-MM-DD 格式的相对日期，供 GitHub search 查询语法使用。
-func timeAgo(d time.Duration) string {
-	return time.Now().UTC().Add(-d).Format("2006-01-02")
-}
-
 // languageColor 给常见语言一个固定色（GitHub 官方 linguist 色板节选）。
-// api.github.com/search 不返回语言色，前端需要色点渲染，此处兜底。
+// HTML 抓取通常能拿到官方语言色；此处只作为解析缺失时的兜底。
 func languageColor(lang string) string {
 	switch lang {
 	case "TypeScript":
@@ -381,6 +319,9 @@ func applyMultiplier(numStr string, mult int) int {
 	}
 	return n * mult
 }
+
+// httpGETFunc 是 GitHub Trending collector 的 HTTP seam，测试用例会替换它验证不走 fallback。
+var httpGETFunc = httpGET
 
 // httpGET 抓一次 HTML/JSON；带 UA 伪装 + 可控超时。
 func httpGET(ctx context.Context, url string, timeout time.Duration) ([]byte, error) {

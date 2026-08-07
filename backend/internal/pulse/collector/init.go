@@ -5,4 +5,5 @@ package collector
 func init() {
 	Register(&GitHubTrending{})
 	Register(&HackerNewsAI{})
+	Register(&LiveBench{})
 }

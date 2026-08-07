@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -88,10 +89,14 @@ func scanItem(row interface {
 }
 
 // ListItemsByTopic 返回某专题的 Top N 条目，按 score DESC, captured_at DESC。
-// limit<=0 时用默认值 25。
+// limit == 0 时用默认值 25；limit < 0 视为"不限"（全量返回，用于 model-bench 等需要完整榜单的专题）。
 func (r *Repository) ListItemsByTopic(ctx context.Context, topicID int64, limit int) ([]*Item, error) {
-	if limit <= 0 {
+	if limit == 0 {
 		limit = 25
+	}
+	if limit < 0 {
+		// 全量：用一个足够大的上限做 sanity guard，避免恶意巨表拖垮 API
+		limit = 10000
 	}
 	q := `SELECT ` + itemCols + ` FROM pulse_items WHERE topic_id = $1
 		ORDER BY score DESC, captured_at DESC LIMIT $2`
@@ -149,6 +154,30 @@ func (r *Repository) MarkTopicError(ctx context.Context, topicID int64, msg stri
 		`UPDATE pulse_topics SET last_error = $2, updated_at = NOW() WHERE id = $1`,
 		topicID, msg)
 	return err
+}
+
+// PruneItemsNotInSnapshot 删除某专题+source 下不属于本轮抓取快照的旧条目。
+// pulse 是"最近发生"的当前快照视图：抓取成功后，数据库里应该只保留本轮返回的条目，
+// 否则历史高分条目会长期压在榜首，造成"定时任务没更新"的假象。
+func (r *Repository) PruneItemsNotInSnapshot(ctx context.Context, topicID int64, source string, sourceIDs []string) (int64, error) {
+	if len(sourceIDs) == 0 {
+		// 防御：collector 返回空时不要把整个 source 清空。上层一般会把空结果视为错误。
+		return 0, nil
+	}
+	placeholders := make([]string, len(sourceIDs))
+	args := make([]any, 0, len(sourceIDs)+2)
+	args = append(args, topicID, source)
+	for i, id := range sourceIDs {
+		placeholders[i] = fmt.Sprintf("$%d", i+3)
+		args = append(args, id)
+	}
+	q := `DELETE FROM pulse_items
+		WHERE topic_id = $1 AND source = $2 AND source_id NOT IN (` + strings.Join(placeholders, ",") + `)`
+	res, err := r.db.ExecContext(ctx, q, args...)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 // CleanupOldItems 删除 topicID 超过 window 时间的旧数据（M1+ scheduler 每日跑）。
